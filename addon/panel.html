@@ -1,0 +1,223 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 12px; font: 13px/1.45 var(--font, system-ui, sans-serif); color: var(--text); background: var(--bg); }
+  h2 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
+  h2:first-child { margin-top: 0; }
+  p { margin: 0 0 8px; }
+  .dim { color: var(--muted); }
+  section { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 14px; }
+  section:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  label { display: block; margin: 8px 0 2px; color: var(--muted); }
+  input, select, textarea { box-sizing: border-box; width: 100%; padding: 5px 7px; font: inherit; color: var(--text); background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 5px; }
+  input[type="checkbox"] { width: auto; margin-right: 6px; vertical-align: -2px; }
+  .unit { display: flex; gap: 6px; align-items: center; } .unit span { color: var(--muted); white-space: nowrap; }
+  button { margin-top: 10px; padding: 5px 12px; font: inherit; color: var(--text); background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
+  button:hover { background: var(--hover); }
+  button.main { color: #fff; background: var(--accent); border-color: var(--accent); }
+  ul.problems { list-style: none; margin: 0; padding: 0; }
+  ul.problems li { padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .line { font-variant-numeric: tabular-nums; color: var(--muted); margin-right: 6px; }
+  .error { color: #c5221f; font-weight: 600; } .warning { color: #b06000; font-weight: 600; }
+  .ok { color: #137333; font-weight: 600; }
+  pre { white-space: pre-wrap; word-break: break-all; padding: 8px; background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; user-select: all; }
+  details > summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
+  .said { margin-top: 8px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="app"><p class="dim">Starting Python… the first time takes a few seconds.</p></div>
+<script>
+const $ = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k in e && k !== "list") e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+};
+let state = null, actions = null;
+const app = document.getElementById("app");
+
+async function look() {
+  try {
+    state = await simplesaurus.ask({ do: "look" });
+    if (!state.empty && !actions) actions = await simplesaurus.ask({ do: "actions" });
+  } catch (e) {
+    state = { failed: String(e.message || e) };
+  }
+  draw();
+}
+
+async function act(data, said) {
+  try {
+    const r = await simplesaurus.ask(data);
+    await look();
+    if (r?.message) said(r.message);
+  } catch (e) {
+    said(String(e.message || e));
+  }
+}
+
+function sayer(box) {
+  const p = $("p", { className: "said" });
+  box.append(p);
+  return (t) => { const fresh = document.querySelector(`#${box.id} .said`) || p; fresh.textContent = t; };
+}
+
+function draw() {
+  app.replaceChildren();
+  if (state.failed) return app.append($("p", {}, "Steposaurus couldn't start: " + state.failed));
+  if (state.empty) return app.append(newBox());
+  if (!state.pipeline) {
+    app.append($("p", {}, "This document isn't a Steposaurus pipeline yet: a pipeline has an inputs block and step blocks."),
+      $("p", { className: "dim" }, "Add an input or a step below, or make a new document and start a pipeline in it."));
+  } else {
+    app.append(checkBox());
+  }
+  app.append(stepBox(), inputBox());
+  if (state.id) app.append(runBox());
+}
+
+function newBox() {
+  const box = $("section", { id: "new" });
+  const title = $("input", { placeholder: "Count the colonies on each plate" });
+  box.append($("h2", {}, "New pipeline"),
+    $("p", { className: "dim" }, "Fills this document with a pipeline to start from: its title, the lines that run it, and a section of each kind."),
+    $("label", {}, "What does it do?"), title,
+    $("button", { className: "main", onclick: () => act({ do: "new", title: title.value }, said) }, "Start the pipeline"));
+  const said = sayer(box);
+  return box;
+}
+
+function checkBox() {
+  const box = $("section", { id: "check" });
+  const errors = state.problems.filter((p) => p.severity === "error");
+  box.append($("h2", {}, "Check"));
+  if (!state.problems.length) box.append($("p", { className: "ok" }, "No problems: ready to run."));
+  else {
+    box.append($("p", {}, errors.length ? `${errors.length} problem${errors.length === 1 ? "" : "s"} to fix before it can run.` : "Only warnings: it can run."));
+    box.append($("ul", { className: "problems" }, state.problems.map((p) =>
+      $("li", {}, $("span", { className: "line" }, `line ${p.line}`), $("span", { className: p.severity }, p.severity === "error" ? "Problem" : "Warning"), " ",
+        p.heading ? $("span", { className: "dim" }, `(${p.heading}) `) : null, p.message))));
+  }
+  box.append($("button", { onclick: look }, "Check again"));
+  return box;
+}
+
+/** A field for one of an action's settings. */
+function settingField(key, s) {
+  const id = "set-" + key;
+  let input;
+  if (s.type === "yes-no") input = $("select", { id }, ["", "yes", "no"].map((v) => $("option", { value: v, selected: v === "" }, v || `(default: ${s.default ? "yes" : "no"})`)));
+  else if (s.symbols?.length) input = $("select", { id }, ["", ...s.symbols].map((v) => $("option", { value: v }, v || `(default: ${s.default})`)));
+  else input = $("input", { id, placeholder: s.default != null ? `default: ${s.default}` : s.required ? "needed" : "" });
+  input.dataset.key = key;
+  input.dataset.unit = s.unit || "";
+  input.dataset.kind = s.type;
+  return [$("label", { htmlFor: id }, s.label || key), s.unit ? $("div", { className: "unit" }, input, $("span", {}, s.unit)) : input];
+}
+
+function stepBox() {
+  const box = $("section", { id: "step" });
+  const names = Object.keys(actions || {}).sort();
+  const pick = $("select", {}, $("option", { value: "" }, "Choose what the step does…"), names.map((n) => $("option", { value: n }, `${actions[n].label || n} (${n})`)));
+  const settings = $("div");
+  const heading = $("input", { placeholder: "Count the colonies" });
+  const sentence = $("textarea", { rows: 2, placeholder: "What the step does, and why." });
+  const named = $("input", { placeholder: "curve" });
+  pick.addEventListener("change", () => {
+    const a = actions[pick.value];
+    settings.replaceChildren();
+    if (!a) return;
+    heading.value = heading.value || a.label || "";
+    for (const [k, s] of Object.entries(a.settings || {})) settings.append(...settingField(k, s || {}));
+    if (a.columns?.length) settings.append($("p", { className: "dim" }, "Adds the columns: " + a.columns.join(", ")));
+    if (a.shape === "result") settings.append($("label", {}, "A name for what it makes, to use as $name"), named);
+  });
+  const add = () => {
+    if (!pick.value) return said("Choose what the step does first.");
+    const values = {};
+    for (const el of settings.querySelectorAll("[data-key]")) {
+      let v = el.value.trim();
+      if (!v) continue;
+      if (el.dataset.kind === "yes-no") v = v === "yes";
+      else if (el.dataset.unit && /^[-+.\d]+$/.test(v)) v = `${v} ${el.dataset.unit}`;
+      else if (/^-?\d+(\.\d+)?$/.test(v)) v = Number(v);
+      values[el.dataset.key] = v;
+    }
+    if (actions[pick.value].shape === "result") values.as = named.value.trim() || "result";
+    act({ do: "add-step", action: pick.value, settings: values, heading: heading.value.trim(), sentence: sentence.value.trim() }, said);
+  };
+  box.append($("details", {}, $("summary", {}, "Add a step"),
+    $("p", { className: "dim" }, "A step that uses one of Steposaurus's actions. Settings left blank take their default. For formulas, write a calculate step by hand: see the quick reference."),
+    pick, settings, $("label", {}, "Its heading"), heading, $("label", {}, "A sentence for the people who run it"), sentence,
+    $("button", { className: "main", onclick: add }, "Add the step")));
+  const said = sayer(box);
+  return box;
+}
+
+const KINDS = [
+  ["Directory", "A folder of files (photos, images, reads)"],
+  ["File-table", "A table: a sample sheet or plate reader export"],
+  ["float", "A number"],
+  ["int", "A whole number"],
+  ["enum", "A choice"],
+  ["boolean", "Yes or no"],
+  ["string", "Text"],
+  ["File", "Another file"],
+];
+
+function inputBox() {
+  const box = $("section", { id: "input" });
+  const name = $("input", { placeholder: "volume_plated" });
+  const label = $("input", { placeholder: "volume spread on each plate" });
+  const kind = $("select", {}, KINDS.map(([v, t]) => $("option", { value: v }, t)));
+  const extra = $("div");
+  const fields = {};
+  const show = () => {
+    extra.replaceChildren();
+    for (const k of Object.keys(fields)) delete fields[k];
+    const field = (key, title, hint) => { fields[key] = $("input", { placeholder: hint }); extra.append($("label", {}, title), fields[key]); };
+    const v = kind.value;
+    if (v === "float" || v === "int") { field("unit", "Its unit", "mL"); field("default", "Default", "0.1"); }
+    if (v === "enum") { field("symbols", "The choices, separated by commas", "lighter, darker"); field("default", "Default", "lighter"); }
+    if (v === "string") field("default", "Default", "");
+    if (v === "Directory") { field("format", "File types", "[jpg, png]"); field("names", "How the files are named (optional)", "plate{plate}.jpg"); }
+    if (v === "File-table") field("format", "File type", "csv");
+    if (v === "File") field("format", "File type (optional)", "zip");
+    fields.optional = $("input", { type: "checkbox" });
+    extra.append($("label", {}, fields.optional, "Optional"));
+  };
+  kind.addEventListener("change", show);
+  show();
+  const add = () => {
+    const f = { name: name.value.trim(), label: label.value.trim(), type: kind.value === "File-table" ? "File" : kind.value, optional: fields.optional.checked };
+    for (const k of ["unit", "default", "format", "names"]) if (fields[k]?.value.trim()) f[k] = fields[k].value.trim();
+    if (fields.symbols) f.symbols = fields.symbols.value.split(",").map((s) => s.trim()).filter(Boolean);
+    if (kind.value === "File-table" && !f.format) f.format = "csv";
+    act({ do: "add-input", input: f }, said);
+  };
+  box.append($("details", {}, $("summary", {}, "Add an input"),
+    $("p", { className: "dim" }, "Something the person running it gives. A folder's files become the items the steps work on; a number or choice is used in formulas as $name."),
+    $("label", {}, "Its name, for formulas"), name, $("label", {}, "The question the page asks"), label, $("label", {}, "What it is"), kind, extra,
+    $("button", { className: "main", onclick: add }, "Add the input")));
+  const said = sayer(box);
+  return box;
+}
+
+function runBox() {
+  const line = `(curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh ) | sh -s -- ${state.id}`;
+  return $("section", { id: "run" }, $("h2", {}, "Run it"),
+    $("p", { className: "dim" }, "Save the document, then paste this line in a terminal (Mac or Linux). The document's copy lines have the Windows one too."),
+    $("pre", {}, line));
+}
+
+look();
+</script>
+</body>
+</html>

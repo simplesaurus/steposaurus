@@ -1,0 +1,18 @@
+{
+  "id": "steposaurus",
+  "name": "Steposaurus pipelines",
+  "version": "0.1.0",
+  "api": 2,
+  "main": "main.mjs",
+  "description": "Write Steposaurus pipelines: start one with its copy lines, check it as you write, and add steps and inputs from forms. Works offline: it never reaches the internet.",
+  "permissions": ["document:read", "document:edit", "notify"],
+  "contributes": {
+    "commands": [
+      { "id": "new-pipeline", "title": "New Steposaurus pipeline", "description": "Fills the open, empty document with a new pipeline: its title, the copy lines that run it with a new id, and a section of each kind to fill in. Give the title as the arguments." },
+      { "id": "check", "title": "Check this pipeline", "description": "Checks the open document as a Steposaurus pipeline and says each problem with its line, as the copy line's check would." },
+      { "id": "copy-lines", "title": "Add copy lines", "description": "Puts the lines that run the pipeline under its title, with a new id, if it has none yet." }
+    ],
+    "panel": { "title": "Steposaurus", "page": "panel.html" },
+    "skill": "skill.md"
+  }
+}
