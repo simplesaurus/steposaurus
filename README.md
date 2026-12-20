@@ -1,0 +1,56 @@
+# Steposaurus
+
+Pipelines written as Markdown, run by pasting one line into a terminal. The
+person running one needs nothing installed (not even Python) and never has
+to say where the file is.
+
+**Status: early.** The runner finds and reads a pipeline file on Windows,
+macOS and Linux. Running steps isn't written yet; the file format is being
+designed.
+
+## How it works
+
+A pipeline file has a random id (10 letters and digits) and, at its
+top, one line to copy for each system:
+
+```
+Windows:    powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://simplesaurus.github.io/steposaurus/run.ps1 | iex; steposaurus <pipeline-id>"
+Mac/Linux:  (curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh) | sh -s -- <pipeline-id>
+```
+
+1. `run.sh` / `run.ps1` put [uv](https://docs.astral.sh/uv/) and a copy of
+   Python 3.12 in `~/.steposaurus` the first time (no admin rights, PATH
+   untouched), fetch the latest `runner.py`, and start it with the id.
+   Offline, the runner from last time is used.
+2. `runner.py` looks for the `.md` file that contains the id: the current
+   folder, Downloads, Desktop and Documents (and OneDrive's), then the rest
+   of the home folder, then other drives. It skips hidden and program
+   folders and OneDrive online-only files. With several copies, the newest
+   is used.
+3. It reads the file.
+
+The Windows line has no `$`, so it works pasted into PowerShell, Command
+Prompt or the Win+R box.
+
+## Layout
+
+- `site/`: served by GitHub Pages at https://simplesaurus.github.io/steposaurus/
+  (`run.sh`, `run.ps1`, `runner.py`, and a landing page)
+- `examples/example-pipeline.md`: a pipeline file as a user gets it
+- `tests/`: unit tests for the runner's search
+- `.github/workflows/test.yml`: runs the copy line itself on Windows
+  (PowerShell and Command Prompt), macOS and Linux, from a clean machine
+
+## Testing locally
+
+`STEPOSAURUS_BASE` points the scripts at another host, or at a folder
+(Mac/Linux), and `STEPOSAURUS_HOME` at another setup folder:
+
+```
+python -m unittest discover tests
+cd examples && STEPOSAURUS_BASE=$PWD/../site STEPOSAURUS_HOME=/tmp/stego sh ../site/run.sh ygfymw2avi
+```
+
+## Licence
+
+GPL-3.0, like Simplesaurus.

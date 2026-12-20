@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steposaurus</title>
+<style>
+  :root { color-scheme: light dark; --text: #1f2328; --muted: #59636e; --bg: #fbfbf8; --code: #f0efe9; --accent: #2f6f4f; }
+  @media (prefers-color-scheme: dark) { :root { --text: #e6e6e1; --muted: #9a9a93; --bg: #161714; --code: #23241f; --accent: #7cc49d; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; }
+  h1 { font-size: 2.2rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
+  .lede { color: var(--muted); font-size: 1.15rem; margin: 0 0 2.5rem; }
+  h2 { font-size: 1.1rem; margin: 2.5rem 0 .5rem; }
+  code, pre { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: .88em; }
+  pre { background: var(--code); padding: .9rem 1rem; border-radius: 6px; overflow-x: auto; }
+  a { color: var(--accent); }
+  li { margin: .3rem 0; }
+  footer { margin-top: 3rem; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Steposaurus</h1>
+  <p class="lede">Pipelines written as Markdown, run by pasting one line. Nothing to install first.</p>
+
+  <h2>Running a pipeline</h2>
+  <p>Open the pipeline's <code>.md</code> file and copy the line for your computer from the top of it. On Windows, paste it into <strong>PowerShell</strong>; on a Mac, into <strong>Terminal</strong>; on Linux, into a terminal. Press Enter.</p>
+  <p>The first time, it sets up what it needs in one folder in your home folder (<code>.steposaurus</code>), without admin rights. Then it finds the pipeline file by itself and runs it.</p>
+
+  <h2>What this site serves</h2>
+  <ul>
+    <li><a href="run.ps1"><code>run.ps1</code></a>: the setup script for Windows</li>
+    <li><a href="run.sh"><code>run.sh</code></a>: the setup script for Mac and Linux</li>
+    <li><a href="runner.py"><code>runner.py</code></a>: the runner, which finds and runs the pipeline file</li>
+  </ul>
+  <p>Each is short and readable: read them before running a line from someone you don't know.</p>
+
+  <footer>Part of <a href="https://github.com/simplesaurus">Simplesaurus</a> · <a href="https://github.com/simplesaurus/steposaurus">Source on GitHub</a> · GPL-3.0</footer>
+</main>
+</body>
+</html>

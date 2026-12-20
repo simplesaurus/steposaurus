@@ -1,0 +1,84 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -v tests
+
+  # The copy line itself, as a person would paste it, with the site served
+  # locally in place of GitHub Pages. Each runner starts with no
+  # ~/.steposaurus, so the first-run setup (uv, then Python) is tested too.
+  copy-line-unix:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      STEPOSAURUS_BASE: http://127.0.0.1:8765
+    steps:
+      - uses: actions/checkout@v4
+      - name: Serve the site
+        run: (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) && sleep 2
+      - name: Save the example pipeline in Documents
+        run: mkdir -p ~/Documents/experiments && cp examples/example-pipeline.md ~/Documents/experiments/pipeline.md
+      - name: Paste the copy line (first run)
+        run: |
+          cd /tmp
+          (curl -LsSf http://127.0.0.1:8765/run.sh || wget -qO- http://127.0.0.1:8765/run.sh) | sh -s -- ygfymw2avi | tee out.txt
+          grep -q "Found it" out.txt
+          grep -q "Pipeline: Example pipeline" out.txt
+      - name: Paste it again (set up already)
+        run: |
+          cd /tmp
+          (curl -LsSf http://127.0.0.1:8765/run.sh || wget -qO- http://127.0.0.1:8765/run.sh) | sh -s -- ygfymw2avi | tee out2.txt
+          ! grep -q "First run" out2.txt
+          grep -q "Found it" out2.txt
+
+  copy-line-windows:
+    runs-on: windows-latest
+    env:
+      STEPOSAURUS_BASE: http://127.0.0.1:8765
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Serve the site
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','site' -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+      - name: Save the example pipeline in Documents
+        shell: pwsh
+        run: |
+          $docs = [Environment]::GetFolderPath('MyDocuments')
+          New-Item -ItemType Directory -Force -Path "$docs\experiments" | Out-Null
+          Copy-Item examples\example-pipeline.md "$docs\experiments\pipeline.md"
+      - name: Paste the copy line in Windows PowerShell (first run)
+        shell: powershell
+        run: |
+          cd $env:TEMP
+          powershell -NoProfile -ExecutionPolicy Bypass -c "irm http://127.0.0.1:8765/run.ps1 | iex; steposaurus ygfymw2avi" | Tee-Object -FilePath out.txt
+          if (-not (Select-String -Path out.txt -Pattern 'Found it' -Quiet)) { exit 1 }
+          if (-not (Select-String -Path out.txt -Pattern 'Pipeline: Example pipeline' -Quiet)) { exit 1 }
+      - name: Paste it in Command Prompt (set up already)
+        shell: cmd
+        run: |
+          cd %TEMP%
+          powershell -NoProfile -ExecutionPolicy Bypass -c "irm http://127.0.0.1:8765/run.ps1 | iex; steposaurus ygfymw2avi" > out2.txt
+          type out2.txt
+          findstr /C:"Found it" out2.txt
