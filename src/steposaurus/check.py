@@ -155,6 +155,8 @@ def _starting_columns(p: Pipeline):
             continue
         if str(spec.get("type", "")).startswith("Directory") and "names" not in spec:
             return None
+        if str(spec.get("type", "")).startswith("File") and not spec.get("columns"):
+            return None  # a sheet whose columns aren't declared (a plate reader's export)
         cols |= set(TEMPLATE_PART.findall(str(spec.get("names", ""))))
         c = spec.get("columns") or []
         cols |= set(c if isinstance(c, list) else c.keys() if isinstance(c, dict) else [])
@@ -198,7 +200,7 @@ def _check_step(b: Block, inputs, named, columns, summarised, actions, say):
         _formula(b, d["where"], False, "where", named, columns, say)
 
     if kind == "action":
-        _check_action(b, d, actions, named, say)
+        _check_action(b, d, actions, named, say, columns)
         columns = _action_columns(d, actions, columns)
     elif kind in ("calculate", "summarise"):
         made = []
@@ -246,7 +248,7 @@ def _formula(b, text, assignment, key, named, columns, say, after_summarise=Fals
     return f
 
 
-def _check_action(b, d, actions, named, say):
+def _check_action(b, d, actions, named, say, columns=None):
     name = d.get("action")
     for key, value in d.items():
         if isinstance(value, str) and value.startswith("$") and NAME.match(value[1:].split(".")[0]) \
@@ -257,14 +259,48 @@ def _check_action(b, d, actions, named, say):
     if name not in actions:
         say(b, f"action: there's no action called {name!r}" + _did_you_mean(str(name), set(actions)))
         return
-    declared = actions[name] or {}
-    for key in set(d) - SHARED_KEYS - {"action"}:
+    spec = actions[name] or {}
+    declared = spec.get("settings", {})
+    for key in sorted(set(d) - SHARED_KEYS - {"action"}):
         if key not in declared:
             say(b, f"{name} has no setting called {key!r}" + _did_you_mean(key, set(declared)))
+            continue
+        _check_setting(b, name, key, d[key], declared[key] or {}, columns, say)
+    for key, s in declared.items():
+        if isinstance(s, dict) and s.get("required") and key not in d:
+            say(b, f"{name} needs {key}" + (f" ({s['label']})" if s.get("label") else ""))
+    if spec.get("shape") == "result" and not isinstance(d.get("as"), str):
+        say(b, f"{name} makes a new result (it doesn't change the items), so it needs as: and a name "
+               f"for it, like as: {name.split('-')[-1]}")
+
+
+def _check_setting(b, name, key, value, s: dict, columns, say):
+    if isinstance(value, str) and value.startswith("$"):
+        return  # an input or result: its value is checked when it runs
+    kind = str(s.get("type", "")).rstrip("?")
+    if s.get("symbols") and value not in s["symbols"]:
+        say(b, f"{name}: {key}: {value!r} isn't one of {', '.join(map(str, s['symbols']))}")
+    elif kind == "column" and columns is not None and str(value) not in columns:
+        say(b, f"{name}: {key}: there's no column called {value} here" + _did_you_mean(str(value), columns))
+    elif kind == "yes-no" and not isinstance(value, bool):
+        say(b, f"{name}: {key}: should be yes or no, not {value!r}")
+    elif kind in ("number", "whole-number", "int", "long", "float", "double"):
+        try:
+            q = quantity(value, s.get("unit"))
+            if s.get("unit") and not q.dimensionless and q.dimensionality != unit(s["unit"]).dimensionality:
+                say(b, f"{name}: {key}: {value!r} isn't in {s['unit']}")
+        except UnitError as e:
+            say(b, f"{name}: {key}: {e}")
 
 
 def _action_columns(d, actions, columns):
-    return None  # an action's outputs aren't declared to the check yet
+    """The columns after an action: a result leaves the items as they were."""
+    if columns is None or actions is None or d.get("action") not in actions:
+        return None
+    spec = actions[d["action"]] or {}
+    if spec.get("shape") == "result":
+        return columns
+    return columns | set(spec.get("columns") or []) | {"file"}
 
 
 def _unknown_keys(b, d, kind, say):

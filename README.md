@@ -9,7 +9,8 @@ macOS and Linux. The `steposaurus` package (in `src/`) reads and checks
 pipelines in the decided format and runs them from a terminal: inputs become a table (file name
 parts as columns, joined with a sample sheet), formula, filter and app steps
 run in order, and each run gets a results folder. The copy line and the
-browser page don't use it yet.
+browser page don't use it yet. Built-in actions cover the five test
+pipelines (`uv run steposaurus actions` lists them with their settings).
 
 ## How it works
 
@@ -50,6 +51,13 @@ and writes the results folder (saved files, `left-out.csv`, `run.json`, and
 uv run steposaurus check FILE.md --apps apps
 uv run steposaurus run FILE.md --apps apps -i reads=path/to/folder -i shortest=30
 ```
+- `src/steposaurus/actions/`: the built-in actions, as Python functions
+  with `@action` (`tables.py`: subtract-blanks, fit-line; `curves.py`:
+  fit-standard-curve, read-off-curve; `images.py`: count-colonies,
+  measure-gap, find-objects, measure-objects; `photos.py`: develop-raw,
+  fix-exposure, straighten, resize, add-text). Heavy packages are optional
+  groups (`images`, `photos`, `curves` in pyproject.toml), imported inside
+  each action, so the check never needs them.
 - `tests/pipelines/`: the five test pipelines, which must pass the check
 
 - `site/`: served by GitHub Pages at https://simplesaurus.github.io/steposaurus/

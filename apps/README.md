@@ -149,3 +149,33 @@ The runner works on a PC with nothing installed, so it reads a subset of CWL:
 no JavaScript expressions (`InlineJavascriptRequirement`), no containers
 (`DockerRequirement`), no shell command lines (`ShellCommandRequirement`). CWL parameter references such as
 `$(inputs.reads.nameroot)` need no JavaScript and will be supported. (Running apps isn't written yet: the runner only finds and reads pipeline files so far.)
+
+## Actions written in Python
+
+A pack can also hold actions written in Python, for work that isn't a
+command-line program: a `.py` file in its `apps/` folder, beside the app
+files. Each action is a function with `@action` above it, saying its name,
+settings (with units), the columns it adds, and its shape: `each` (once per
+item), `table` (on the rows a step's `where:` picks) or `result` (makes a new
+result, such as a fit, named with `as:`).
+
+```python
+from steposaurus.actions import Setting, action
+
+@action("scale-by", "Multiply a column by a number", shape="table",
+        settings={"column": Setting("column", "the column", required=True),
+                  "factor": Setting("number", "by how much", 2)},
+        columns={"scaled": None})
+def scale_by(t, s, ctx):
+    out = t.copy()
+    out.df["scaled"] = out.df[s["column"]] * s["factor"]
+    return out
+```
+
+Settings arrive already checked and converted: a number setting with
+`unit="mm"` gets millimetres whatever unit the pipeline wrote it in. Import
+heavy packages inside the function, so the check can read the action
+without them. Raise `ActionError("…")` with words for the person running
+the pipeline. The built-in actions in `src/steposaurus/actions/` are written
+the same way. Running a pack's Python is trusting the pack, as running its
+app files' commands is.

@@ -29,6 +29,12 @@ class App:
             inputs = {i["id"]: i for i in inputs}
         return {k: (v if isinstance(v, dict) else {"type": v}) for k, v in inputs.items()}
 
+    @property
+    def columns(self) -> list[str]:
+        outputs = self.tool.get("outputs") or {}
+        ids = list(outputs) if isinstance(outputs, dict) else [o["id"] for o in outputs]
+        return ids + list(self.tool.get("stego:columns") or {}) + ["file"]
+
 
 def load(folders) -> dict[str, App]:
     """Every action in the app files of these folders (each an apps/ folder)."""
@@ -43,6 +49,14 @@ def load(folders) -> dict[str, App]:
     return found
 
 
-def declared(apps: dict[str, App]) -> dict[str, dict]:
-    """Action name -> its settings, for the check."""
-    return {name: app.settings for name, app in apps.items()}
+def catalogue(apps: dict[str, App] | None = None, with_built_in: bool = True) -> dict[str, dict]:
+    """Every action a pipeline can use, as the check reads them: name ->
+    {settings, columns, shape, label}. Built-in actions, then app files."""
+    found = {}
+    if with_built_in:
+        from .actions import built_in
+        found.update({name: a.describe() for name, a in built_in().items()})
+    for name, app in (apps or {}).items():
+        found[name] = {"settings": app.settings, "columns": app.columns, "shape": "each",
+                       "label": app.tool.get("label", name)}
+    return found

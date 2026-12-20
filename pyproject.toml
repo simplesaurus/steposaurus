@@ -15,6 +15,24 @@ dependencies = [
 [project.scripts]
 steposaurus = "steposaurus.cli:main"
 
+[project.optional-dependencies]
+images = [
+    "pillow>=11",
+    "scikit-image>=0.25",
+    "scipy>=1.15",
+    "tifffile>=2025.1",
+]
+photos = [
+    "exifread>=3",
+    "pillow>=11",
+    "rawpy>=0.25",
+    "scikit-image>=0.25",
+]
+curves = [
+    "matplotlib>=3.10",
+    "scipy>=1.15",
+]
+
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"

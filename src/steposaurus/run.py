@@ -28,7 +28,9 @@ import pandas as pd
 import pint
 
 from . import __version__, install
-from .apps import App, declared
+from .actions import built_in
+from .apps import App, catalogue
+from .builtin import run_builtin
 from .check import SHARED_KEYS, check
 from .cwl import CWLError, collect_outputs, command_line
 from .inputs import Inputs, resolve
@@ -37,12 +39,7 @@ from .table import Table, calculate, filter_rows, summarise
 from .units import Quantity, show, ureg
 
 
-class RunError(RuntimeError):
-    """Why a run stopped, in words for the person running it."""
-
-
-class Stopped(RunError):
-    """The person said no to an ask: step."""
+from .run_errors import RunError, Stopped  # noqa: E402  (kept importable from here)
 
 
 @dataclass
@@ -57,7 +54,8 @@ class RunResult:
 def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path | None = None,
                  ask: Callable[[str, object], bool] | None = None,
                  launcher: Callable = install.launcher, log: Callable[[str], None] = lambda s: None) -> RunResult:
-    errors = [x for x in check(p, declared(apps)) if x.severity == "error"]
+    builtins = built_in()
+    errors = [x for x in check(p, catalogue(apps)) if x.severity == "error"]
     if errors:
         raise RunError("the pipeline has problems to fix first:\n" + "\n".join(f"  {e}" for e in errors))
     inputs = resolve(p, given)
@@ -90,6 +88,7 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
     refs = {k: v for k, v in inputs.values.items() if not isinstance(v, Path)}
     current = inputs.main or Table(pd.DataFrame())
     named: dict[str, Table] = {}
+    history: list[Table] = [current]
     try:
         for i, b in enumerate(p.steps, 1):
             d = b.data
@@ -103,6 +102,13 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
             if kind == "calculate":
                 current = calculate(current, d[kind], refs, each, order, where)
             elif kind == "summarise":
+                groups = [each] if isinstance(each, str) else list(each or [])
+                no_group = current.df[groups].isna().any(axis=1) if groups and \
+                    all(g in current.df.columns for g in groups) else None
+                if no_group is not None and no_group.any():
+                    log(f"  {int(no_group.sum())} row(s) have no {' or '.join(groups)}, so they're in no group")
+                    step["rows_in_no_group"] = int(no_group.sum())
+                    current = Table(current.df[~no_group].copy(), dict(current.units), list(current.left_out))
                 current = summarise(current, d[kind], refs, each, order, where)
             elif kind in ("keep-only", "skip", "flag"):
                 before = len(current.left_out)
@@ -112,10 +118,21 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
                 if ask is not None and not ask(str(d["ask"]), d.get("show")):
                     raise Stopped(f"stopped at “{b.heading}”: the answer to “{d['ask']}” was no")
             elif kind == "action":
-                current, details = _run_action(apps[d["action"]], d, current, refs, work / f"{i:02d}-{d['action']}",
-                                               launcher, log)
+                name, step_dir = d["action"], work / f"{i:02d}-{d['action']}"
+                if name in apps:
+                    current, details = _run_action(apps[name], d, current, refs, step_dir, launcher, log)
+                else:
+                    spec = builtins[name]
+                    made, details = run_builtin(spec, d, current, refs, step_dir, log, _row_name)
+                    if spec.shape == "result":
+                        named[d["as"]] = made
+                        refs[d["as"]] = _as_ref(made)
+                        step["result_rows"] = len(made.df)
+                    else:
+                        current = made
                 step.update(details)
-            if isinstance(d.get("as"), str):
+            history.append(current)
+            if isinstance(d.get("as"), str) and d["as"] not in named:
                 named[d["as"]] = current.copy()
                 refs[d["as"]] = _as_ref(current)
             step["rows_out"] = len(current.df)
@@ -123,11 +140,11 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
             record["steps"].append(step)
     except Exception as e:
         record["stopped"] = str(e)
-        _finish(folder, record, current, named, p, log, failed=True)
+        _finish(folder, record, current, named, p, log, failed=True, history=history)
         if isinstance(e, RunError):
             raise
         raise RunError(f"step “{b.heading}” (line {b.line}): {e}") from e
-    _finish(folder, record, current, named, p, log)
+    _finish(folder, record, current, named, p, log, history=history)
     return RunResult(folder, current, named, record, inputs.notes)
 
 
@@ -158,7 +175,7 @@ def _run_action(app: App, d: dict, t: Table, refs: dict, step_dir: Path, launche
             if path is None or (isinstance(path, float) and pd.isna(path)):
                 raise RunError(f"{d['action']}: item {n} has no file for {k}")
             job[k] = {"class": "File", "path": str(path)}
-        outdir = step_dir / _row_name(row, n)
+        outdir = step_dir / f"{n:03d}-{_row_name(row, n)}"
         outdir.mkdir(parents=True, exist_ok=True)
         try:
             cmd = command_line(tool, job, str(outdir), tempfile.gettempdir(), Path("/"))
@@ -230,9 +247,14 @@ def _from_json(files: list, path: str):
 
 
 def _row_name(row, n: int) -> str:
+    """A readable name for an item: its file's name, else its first text column."""
+    def safe(text):
+        return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(text))[:40]
+    if isinstance(row.get("file_name"), str) and row["file_name"]:
+        return safe(Path(row["file_name"]).stem)
     for c in row.index:
         if c not in ("file", "file_name") and isinstance(row[c], str) and row[c].strip():
-            return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in row[c])[:40]
+            return safe(row[c])
     return f"item{n:03d}"
 
 
@@ -246,13 +268,20 @@ def _as_ref(t: Table):
 
 # --- results ---------------------------------------------------------------
 
-def _finish(folder: Path, record: dict, current: Table, named: dict, p: Pipeline, log, failed=False):
+def _finish(folder: Path, record: dict, current: Table, named: dict, p: Pipeline, log, failed=False,
+            history: list | None = None):
     saved = []
+    history = history or [current]
     if not failed:
         for b in p.blocks_of("results"):
-            saved += _save(b.data.get("save") or {}, current, named, folder, log)
-            for i, chart in enumerate(_listify(b.data.get("chart")), 1):
-                saved.append(_chart(chart, current, named, folder / f"chart-{i}.vl.json"))
+            try:
+                saved += _save(b.data.get("save") or {}, history, named, p, folder, log)
+                for i, chart in enumerate(_listify(b.data.get("chart")), 1):
+                    saved.append(_chart(chart, history, named, folder / f"chart-{i}.vl.json"))
+            except RunError as e:
+                record["stopped"] = f"saving results: {e}"
+                failed = True
+                log(f"Stopped while saving results: {e}")
     if current.left_out:
         rows = [{**r["row"], "left out at": r["step"], "reason": r["reason"]} for r in current.left_out]
         pd.DataFrame(rows).drop(columns=["file"], errors="ignore").to_csv(folder / "left-out.csv", index=False)
@@ -261,22 +290,45 @@ def _finish(folder: Path, record: dict, current: Table, named: dict, p: Pipeline
     record["saved"] = saved
     record["left_out"] = len(current.left_out)
     (folder / "run.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    if failed and "stopped" in record and record["stopped"].startswith("saving results"):
+        raise RunError(record["stopped"])
 
 
-def _save(save: dict, current: Table, named: dict, folder: Path, log) -> list[str]:
+def latest_with(history: list, column: str):
+    """The latest table that has this column: what a column's name in save:
+    or chart: means once later steps have summarised it away."""
+    for t in reversed(history):
+        if column in t.df.columns:
+            return t
+    return None
+
+
+def _save(save: dict, history: list, named: dict, p: Pipeline, folder: Path, log) -> list[str]:
     done = []
     for what, target in save.items():
-        file = target.get("file") if isinstance(target, dict) else target
+        options = target if isinstance(target, dict) else {}
+        file = options.get("file") if options else target
         if what in named:
-            _write_table(named[what], folder / file)
-            done.append(file)
-        elif what in current.df.columns and _are_files(current.df[what]):
-            done += _copy_files(current, what, file, folder)
-        elif what in current.df.columns:
-            _write_table(current, folder / file)
-            done.append(file)
-        else:
+            t = named[what]
+            pictures = [c for c in t.df.columns if _are_files(t.df[c])
+                        and all(Path(v).suffix.lower() == Path(file).suffix.lower() for v in t.df[c].dropna())]
+            if pictures:
+                done += _copy_files(t, pictures[0], file, folder, options)
+            else:
+                _write_table(t, folder / file)
+                done.append(file)
+            continue
+        is_input_folder = str((p.inputs.get(what) or {}).get("type", "")).startswith("Directory")
+        t = latest_with(history, "file" if is_input_folder else what)
+        if t is None:
             log(f"Note: nothing called {what} to save")
+        elif is_input_folder:
+            done += _copy_files(t, "file", file, folder, options)
+        elif _are_files(t.df[what]):
+            done += _copy_files(t, what, file, folder, options)
+        else:
+            _write_table(t, folder / file)
+            done.append(file)
     return done
 
 
@@ -285,21 +337,56 @@ def _are_files(col: pd.Series) -> bool:
     return bool(vals) and all(Path(v).is_file() for v in vals)
 
 
-def _copy_files(t: Table, column: str, target: str, folder: Path) -> list[str]:
-    done = []
+IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
+
+
+def _copy_files(t: Table, column: str, target: str, folder: Path, options: dict | None = None) -> list[str]:
+    done, used = [], set()
     files = [(i, Path(v)) for i, v in t.df[column].items() if isinstance(v, str)]
     for n, (idx, f) in enumerate(files, 1):
-        if target.endswith(("/", "\\")):
-            dest = folder / target / f"{_row_name(t.df.loc[idx], n)}{''.join(f.suffixes)}"
+        row = t.df.loc[idx]
+        if "{" in target:
+            try:
+                name = target.format(**{str(k): v for k, v in row.items()}, number=n)
+            except (KeyError, ValueError, IndexError) as e:
+                raise RunError(f"save: {target!r}: {e} isn't a column these items have") from None
+            dest = folder / name
+        elif target.endswith(("/", "\\")):
+            dest = folder / target / f"{_row_name(row, n)}{''.join(f.suffixes)}"
         elif len(files) == 1:
             dest = folder / target
         else:
             t_path = Path(target)
-            dest = folder / t_path.parent / f"{t_path.stem}_{_row_name(t.df.loc[idx], n)}{t_path.suffix}"
+            dest = folder / t_path.parent / f"{t_path.stem}_{_row_name(row, n)}{t_path.suffix}"
+        k = 2
+        while dest in used:  # two items with the same name: number the later ones
+            dest = dest.with_name(f"{dest.stem.rsplit('_', 1)[0] if k > 2 else dest.stem}_{k}{dest.suffix}")
+            k += 1
+        used.add(dest)
+        if folder.resolve() not in dest.resolve().parents:
+            raise RunError(f"save: {dest.name} would be outside the results folder")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(f, dest)
-        done.append(str(dest.relative_to(folder)))
+        if dest.suffix.lower() != f.suffix.lower() and dest.suffix.lower() in IMAGE_TYPES and f.suffix.lower() in IMAGE_TYPES:
+            _convert(f, dest, options or {})
+        else:
+            shutil.copy(f, dest)
+        done.append(dest.relative_to(folder).as_posix())
     return done
+
+
+def _convert(src: Path, dest: Path, options: dict):
+    """An image in another format (a 16-bit TIFF to a JPEG at a quality)."""
+    import numpy as np
+    from PIL import Image
+
+    from .actions.images import read_image
+    image, _ = read_image(src)
+    rgb = image[..., :3] if image.shape[2] >= 3 else image[..., 0]
+    im = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype("uint8"))
+    kw = {}
+    if dest.suffix.lower() in (".jpg", ".jpeg", ".webp"):
+        kw["quality"] = int(options.get("quality", 90))
+    im.save(dest, **kw)
 
 
 def _write_table(t: Table, path: Path):
@@ -312,9 +399,12 @@ def _write_table(t: Table, path: Path):
         df.to_csv(path, index=False, sep="\t" if path.suffix.lower() == ".tsv" else ",")
 
 
-def _chart(spec: dict, current: Table, named: dict, path: Path) -> str:
-    data = named.get(str(spec.get("data", "")).lstrip("$"))
-    t = data if isinstance(data, Table) else current
+def _chart(spec: dict, history: list, named: dict, path: Path) -> str:
+    data = str(spec.get("data", "")).lstrip("$")
+    t = named.get(data) if data in named else latest_with(history, data) if data else None
+    if t is None:  # the latest table with what the chart plots
+        wanted = [spec[k] for k in ("x", "y") if spec.get(k)]
+        t = next((h for h in reversed(history) if all(c in h.df.columns for c in wanted)), history[-1])
     enc = {}
     for axis, key in (("x", "x"), ("y", "y"), ("color", "colour"), ("color", "color")):
         if spec.get(key):
@@ -324,7 +414,7 @@ def _chart(spec: dict, current: Table, named: dict, path: Path) -> str:
             enc[axis] = {"field": col, "type": kind, "title": title}
     vl = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "title": spec.get("title", ""),
           "mark": spec.get("mark", "point"), "encoding": enc,
-          "data": {"values": json.loads(t.df.drop(columns=["file"], errors="ignore").to_json(orient="records"))}}
+          "data": {"values": json.loads(t.df.drop(columns=["file"], errors="ignore").to_json(orient="records", date_format="iso"))}}
     path.write_text(json.dumps(vl, indent=2), encoding="utf-8")
     return path.name
 

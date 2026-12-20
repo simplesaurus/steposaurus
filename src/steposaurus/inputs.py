@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import details
 from .check import TEMPLATE_PART
 from .pipeline import Pipeline
 from .table import Table
@@ -79,7 +80,7 @@ def resolve(p: Pipeline, given: dict) -> Inputs:
             out.values[name] = path
             fmt = path.suffix.lower().lstrip(".")
             if spec.get("form") or fmt in TABLE_FORMATS:
-                out.tables[name] = _sheet_table(path, spec, label)
+                out.tables[name] = _sheet_table(path, spec, label, name)
         else:
             out.values[name] = raw
     out.main = _join(p, out)
@@ -123,7 +124,7 @@ def _folder_table(folder: Path, spec: dict, label: str, notes: list) -> Table:
                 skipped.append(f.name)
                 continue
             row.update({k: _number_or_text(v) for k, v in m.groupdict().items()})
-        rows.append(row)
+        rows.append({**row, **details.read(f)})
     if skipped:
         notes.append(f"{label}: {len(skipped)} file(s) don't match {template} and were left out: "
                      + ", ".join(skipped[:5]) + (" …" if len(skipped) > 5 else ""))
@@ -151,7 +152,7 @@ def _number_or_text(v: str):
     return int(v) if v.isdigit() else v
 
 
-def _sheet_table(path: Path, spec: dict, label: str) -> Table:
+def _sheet_table(path: Path, spec: dict, label: str, name: str = "value") -> Table:
     try:
         if path.suffix.lower() in (".xlsx", ".xls"):
             df = pd.read_excel(path)
@@ -160,6 +161,10 @@ def _sheet_table(path: Path, spec: dict, label: str) -> Table:
     except Exception as e:  # a broken or unreadable sheet
         raise InputError(f"{label}: couldn't read {path.name} as a table ({e})") from None
     df.columns = [str(c).strip() for c in df.columns]
+    if "well" not in [c.lower() for c in df.columns]:
+        grid = plate_grid(path, name)
+        if grid is not None:
+            df = grid
     declared = spec.get("columns") or []
     names = list(declared.keys()) if isinstance(declared, dict) else list(declared)
     missing = [c for c in names if c not in df.columns]
@@ -212,7 +217,76 @@ def _join(p: Pipeline, inputs: Inputs) -> Table | None:
     return main
 
 
+WELL = re.compile(r"^([A-Pa-p])0*([1-9]\d?)$")
+
+
 def _key(v):
+    """How values are matched across tables: plate 7 = "07" = 7.0; well A1 = A01."""
     if isinstance(v, float) and v.is_integer():
         v = int(v)
-    return str(v).strip().lower()
+    text = str(v).strip()
+    m = WELL.match(text)
+    if m:
+        return f"{m[1].upper()}{int(m[2])}"
+    if text.isdigit():
+        return str(int(text))
+    return text.lower()
+
+
+ROWS = "ABCDEFGHIJKLMNOP"
+
+
+def plate_grid(path: Path, name: str):
+    """A plate laid out as a grid (rows A, B, C… down, 1, 2, 3… across), as
+    plate readers export them, as a table: a row per well. Several grids in
+    one sheet (a plate map's labels, then its concentrations) each give a
+    column, named by the cell above the grid's corner, else by the input."""
+    try:
+        if path.suffix.lower() in (".xlsx", ".xls"):
+            raw = pd.read_excel(path, header=None)
+        else:
+            raw = pd.read_csv(path, header=None, sep="\t" if path.suffix.lower() == ".tsv" else ",",
+                              skip_blank_lines=False, engine="python")
+    except Exception:
+        return None
+    cells = raw.astype(object).where(raw.notna(), None).values.tolist()
+    grids = []
+    for r, row in enumerate(cells):
+        for c in range(len(row) - 1):
+            # A header row: 1, 2, 3… across, with "A" under the cell before 1.
+            if _num(row[c + 1]) != 1 or r + 1 >= len(cells) or str(cells[r + 1][c] or "").strip().upper() != "A":
+                continue
+            cols = []
+            while c + 1 + len(cols) < len(row) and _num(row[c + 1 + len(cols)]) == len(cols) + 1:
+                cols.append(len(cols) + 1)
+            values = {}
+            for k, letter in enumerate(ROWS):
+                if r + 1 + k >= len(cells) or str(cells[r + 1 + k][c] or "").strip().upper() != letter:
+                    break
+                for n in cols:
+                    v = cells[r + 1 + k][c + n]
+                    if v is not None and str(v).strip() != "":
+                        values[f"{letter}{n}"] = _number_or_text(str(v).strip()) if isinstance(v, str) else v
+            title = str(row[c] or "").strip() or (str(cells[r - 1][c] or "").strip() if r else "")
+            grids.append((title, values))
+    if not grids:
+        return None
+    names = [_column_name(t) or name for t, _ in grids]
+    if len(grids) == 1:
+        names = [name]
+    wells = {w for _, v in grids for w in v}
+    wells = sorted(wells, key=lambda w: (w[0], int(w[1:])))
+    return pd.DataFrame({"well": wells, **{n: [v.get(w) for w in wells] for n, (_, v) in zip(names, grids)}})
+
+
+def _num(v):
+    try:
+        f = float(v)
+        return int(f) if f.is_integer() else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _column_name(title: str) -> str:
+    words = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_").lower()
+    return words if words and words[0].isalpha() else ""

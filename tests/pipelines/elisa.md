@@ -15,6 +15,7 @@ plate_map:
   form: plate-map
   wells: 96
   labels: [standard, blank, sample]
+  columns: [concentration, sample]
 units:
   label: units for the results
   type: enum

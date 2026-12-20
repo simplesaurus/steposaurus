@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .apps import declared, load
+from .apps import catalogue, load
 from .check import check
 from .pipeline import read
 
@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("files", nargs="+")
     c.add_argument("--apps", action="append", default=[], metavar="FOLDER",
                    help="an apps/ folder whose actions steps may use (repeatable); "
-                        "without it, actions aren't checked")
+                        "built-in actions are always known")
     r = sub.add_parser("run", help="run a pipeline in this terminal")
     r.add_argument("file")
     r.add_argument("--input", "-i", action="append", default=[], metavar="NAME=VALUE",
@@ -26,13 +26,20 @@ def main(argv: list[str] | None = None) -> int:
                    help="an apps/ folder whose actions steps may use (repeatable)")
     r.add_argument("--out", metavar="FOLDER", help="where results folders go (default: results/ beside the file)")
     r.add_argument("--yes", action="store_true", help="answer yes to every ask: step")
+    ls = sub.add_parser("actions", help="list the actions steps can use, with their settings")
+    ls.add_argument("--apps", action="append", default=[], metavar="FOLDER", help="an apps/ folder (repeatable)")
     a = ap.parse_args(argv)
+    from .actions import load_pack
+    for folder in getattr(a, "apps", []):
+        load_pack(folder)
+    if a.command == "actions":
+        return _list_actions(a)
     if a.command == "run":
         return _run(a)
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    actions = declared(load(a.apps)) if a.apps else None
+    actions = catalogue(load(a.apps))
     worst = 0
     for name in a.files:
         p = read(name)
@@ -86,4 +93,29 @@ def _run(a) -> int:
     print(f"\nDone: {len(result.table.df)} item(s); results in {result.folder}")
     for f in result.record.get("saved", []):
         print(f"  {f}")
+    return 0
+
+
+def _list_actions(a) -> int:
+    from .apps import catalogue, load
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    for name, spec in sorted(catalogue(load(a.apps)).items()):
+        shape = {"result": "  (makes a result: needs as:)", "table": "  (works on rows)"}.get(spec.get("shape"), "")
+        print(f"{name}: {spec.get('label', '')}{shape}")
+        for key, s in (spec.get("settings") or {}).items():
+            s = s or {}
+            bits = [str(s.get("type", ""))]
+            if "default" in s:
+                bits.append(f"default {s['default']}" + (f" {s['unit']}" if s.get("unit") else ""))
+            elif s.get("unit"):
+                bits.append(f"in {s['unit']}")
+            if s.get("symbols"):
+                bits.append("one of " + ", ".join(map(str, s["symbols"])))
+            if s.get("required"):
+                bits.append("needed")
+            print(f"    {key}: {s.get('label', '')}  [{'; '.join(b for b in bits if b)}]")
+        cols = [c for c in spec.get("columns") or [] if c != "file"]
+        if cols:
+            print(f"    adds: {', '.join(cols)}")
     return 0

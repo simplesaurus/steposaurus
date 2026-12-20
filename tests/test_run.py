@@ -233,5 +233,17 @@ class AppSteps(Base):
             run_pipeline(p, self.make_texts(), TEST_APPS, self.tmp / "results", launcher=python_launcher)
 
 
+class PackActions(Base):
+    def test_a_packs_python_action(self):
+        from steposaurus.actions import load_pack
+        self.assertIn("scale-by", load_pack(HERE / "apps"))
+        p = self.pipeline(COLONIES.replace("## Results", "## Scale\n\nTwice the count.\n\n```step\naction: scale-by\n"
+                                                         "column: mean_cfu\nfactor: 3\n```\n\n## Results"))
+        r = run_pipeline(p, Inputs.make_plates(self), {}, self.tmp / "results")
+        self.assertIn("scale-by", [s.get("action") for s in r.record["steps"]])
+        self.assertFalse(r.record["steps"][-1]["built_in"])
+        self.assertEqual(sorted(r.table.df["scaled"]), [3 * 1.3e7, 3 * 8e7])
+
+
 if __name__ == "__main__":
     unittest.main()

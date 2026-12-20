@@ -94,15 +94,15 @@ class Rules(unittest.TestCase):
         self.assertTrue(has(problems("```step\nin: $nothing\ncalculate: s = 1\n```\n"), "earlier result"))
 
     def test_action_settings_against_declared(self):
-        actions = {"trim-reads": {"adapters": {}, "quality": {}}}
+        actions = {"trim-reads": {"settings": {"adapters": {}, "quality": {}}}}
         found = problems("```step\naction: trim-read\n```\n", actions)
         self.assertTrue(has(found, "did you mean trim-reads?"), found)
         found = problems("```step\naction: trim-reads\nqualty: 20\n```\n", actions)
         self.assertTrue(has(found, "did you mean quality?"), found)
 
     def test_against_the_real_app_files(self):
-        from steposaurus.apps import declared, load
-        actions = declared(load([Path(__file__).parent.parent / "apps"]))
+        from steposaurus.apps import catalogue, load
+        actions = catalogue(load([Path(__file__).parent.parent / "apps"]))
         self.assertIn("trim-reads", actions)
         self.assertEqual([str(p) for p in check(read(PIPELINES / "sequencing-reads.md"), actions)], [])
 

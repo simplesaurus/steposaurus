@@ -37,15 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      - name: Unit tests (with the locked pandas, pint and PyYAML)
-        run: uv run --locked --python 3.12 python -m unittest discover -v tests
-      # The five test pipelines' structure; their built-in actions (count-colonies,
-      # fit-line...) aren't written yet, so only the one using an app file is
-      # also checked against the apps.
-      - name: The five test pipelines pass the check
-        run: |
-          uv run --locked --python 3.12 steposaurus check tests/pipelines/*.md
-          uv run --locked --python 3.12 steposaurus check tests/pipelines/sequencing-reads.md --apps apps
+      - name: Unit tests (with the locked packages, all optional groups)
+        run: uv run --locked --all-extras --python 3.12 python -m unittest discover -v tests
+      - name: The five test pipelines pass the check, against every action
+        run: uv run --locked --python 3.12 steposaurus check tests/pipelines/*.md --apps apps
       - name: The sequencing pipeline runs with the real fastp
         run: uv run --locked --python 3.12 python tests/real/trim_reads.py
       - name: Serve the site
@@ -77,8 +72,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v7
-      - name: Unit tests (with the locked pandas, pint and PyYAML)
-        run: uv run --locked --python 3.12 python -m unittest discover -v tests
+      - name: Unit tests (with the locked packages, all optional groups)
+        run: uv run --locked --all-extras --python 3.12 python -m unittest discover -v tests
       - name: Serve the site
         shell: pwsh
         run: |
