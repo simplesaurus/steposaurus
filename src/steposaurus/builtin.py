@@ -9,7 +9,7 @@ import pint
 
 from .actions import ActionError, ActionSpec, Context, Item
 from .events import Events, leave_out, run_items
-from .run_errors import RunError
+from .run_errors import BLANK, RunError
 from .table import Table
 from .units import Quantity, UnitError, quantity, unit, ureg
 
@@ -31,6 +31,13 @@ def settings_for(spec: ActionSpec, d: dict, t: Table, refs: dict) -> dict:
             if name not in refs:
                 raise RunError(f"{spec.name}: {key}: there's no input or result called ${name}")
             v = refs[name] if not detail else refs[name][detail]
+            if v is BLANK:   # an optional input left blank: as if the setting weren't given
+                given, v = False, setting.default
+                if v is None:
+                    if setting.required:
+                        raise RunError(f"{spec.name}: needs {key} ({setting.label}), and ${name} was left blank")
+                    s[key] = None
+                    continue
         where = f"{spec.name}: {key}"
         if setting.kind in ("number", "whole-number"):
             try:
@@ -85,10 +92,11 @@ def run_builtin(spec: ActionSpec, d: dict, t: Table, refs: dict, folder: Path, l
     if spec.shape == "each":
         def one(idx, n, row, name):
             f = row.get("file")
-            if not isinstance(f, str) or not f:
+            has_file = isinstance(f, str) and bool(f)
+            if not has_file and spec.module != "pipeline":
                 raise RunError(f"{spec.name} works on files, and {name} has none")
             log(f"  item {n}/{len(rows)}: {name}")
-            item = Item(Path(f), row.to_dict(), folder / f"{n:03d}-{name}", n, log)
+            item = Item(Path(f) if has_file else None, row.to_dict(), folder / f"{n:03d}-{name}", n, log)
             try:
                 return spec.run(item, s) or {}
             except ActionError as e:
@@ -111,9 +119,18 @@ def run_builtin(spec: ActionSpec, d: dict, t: Table, refs: dict, folder: Path, l
 
     if spec.shape == "table":
         new, units = {}, {}
+        whole = not d.get("where") and not each
         for g in groups:
             group = {c: t.df.loc[g[0], c] for c in each} if g else {}
             res = _call(spec, Table(t.df.loc[g].copy(), dict(t.units)), s, Context(folder, group, log), group)
+            if set(res.df.index) != set(g):
+                if whole:
+                    # Rows added, dropped or renumbered: the step's table is the new table.
+                    df = res.df.reset_index(drop=True)
+                    return Table(df, {**{k: v for k, v in t.units.items() if k in df.columns}, **res.units},
+                                 t.left_out), details
+                raise RunError(f"{spec.name}: a step with where: or for-each: works on some of the rows, "
+                               "so it must keep them; it returned a different set of rows")
             for c in res.df.columns:
                 if c in t.df.columns and res.df[c].equals(t.df.loc[g, c]):
                     continue

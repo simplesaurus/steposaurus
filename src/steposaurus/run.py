@@ -39,7 +39,7 @@ from .table import Table, calculate, filter_rows, summarise
 from .units import Quantity, show, ureg
 
 
-from .run_errors import RunError, Stopped  # noqa: E402  (kept importable from here)
+from .run_errors import BLANK, RunError, Stopped  # noqa: E402  (kept importable from here)
 
 
 @dataclass
@@ -89,7 +89,12 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
         shutil.copy(p.path, folder / "pipeline.txt")
 
     refs = {k: v for k, v in inputs.values.items() if not isinstance(v, Path)}
-    current = inputs.main or Table(pd.DataFrame())
+    for name in p.inputs:
+        if name not in inputs.values:   # an optional input left blank
+            refs[name] = BLANK
+    # With no folder or table among the inputs there are no items: the steps
+    # then run once, on a single row with no columns of its own.
+    current = inputs.main if inputs.main is not None else Table(pd.DataFrame(index=[0]))
     if skip_rows:
         current = leave_out(current, {k: v for k, v in skip_rows.items() if k in current.df.index}, "Setup")
     named: dict[str, Table] = {}
@@ -137,7 +142,7 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
                 if py.problems:
                     raise RunError(f"step “{b.heading}” (line {b.line}): {py.problems[0]}")
                 spec = spec_for(py, f"{p.path.name if p.path else 'pipeline'}, line {b.line + 1}",
-                                {k: v for k, v in refs.items() if k in p.inputs})
+                                {k: v for k, v in refs.items() if k in p.inputs and v is not BLANK})
                 current, details = run_builtin(spec, {}, current, refs, work / f"{i:02d}-python", log,
                                                _row_name, events, b.heading)
                 details.update(action="python", about=py.about, packages=py.packages)
@@ -312,6 +317,8 @@ def _setting_value(key, value, spec: dict, refs: dict):
     if isinstance(value, str) and value.startswith("$"):
         name, _, detail = value[1:].partition(".")
         value = refs[name] if not detail else refs[name][detail]
+        if value is BLANK:
+            value = spec.get("default")
     if isinstance(value, pint.Quantity):
         kind = str(spec.get("type", "")).rstrip("?")
         wanted = spec.get("stego:unit")

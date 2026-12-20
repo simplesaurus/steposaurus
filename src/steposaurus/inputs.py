@@ -126,7 +126,7 @@ def _folder_table(folder: Path, spec: dict, label: str, notes: list) -> Table:
                 continue
             row.update({k: _number_or_text(v) for k, v in m.groupdict().items()})
         rows.append({**row, **details.read(f)})
-    if skipped:
+    if skipped and TEMPLATE_PART.search(str(template)):   # a fixed name picks one file: the rest aren't news
         notes.append(f"{label}: {len(skipped)} file(s) don't match {template} and were left out: "
                      + ", ".join(skipped[:5]) + (" …" if len(skipped) > 5 else ""))
     if not rows:

@@ -30,6 +30,14 @@ So most pipelines have one folder input, for the things to process, and
 perhaps a table that says what each of them is. The rest are settings the
 person may want to change, each with a `default`.
 
+A pipeline with no folder or table input has a single item, a row with no
+columns of its own, so each step runs once: one that calls a service, say,
+or makes something from the settings alone.
+
+An optional input left blank (`type: string?`) can still be given to a step
+setting as `$name`: the setting then takes its own default, as if it
+weren't given. A formula that uses a blank input stops the run and says so.
+
 ### The person's side
 
 The page shows each input as a field, with its `label` as the question:
@@ -112,9 +120,15 @@ images:
 numbers, so `plate07.jpg` matches plate 7 in a sample sheet. Files whose
 names don't fit are left out, and the page lists them.
 
+A name with no parts picks one file: `names: ait.py` gives a single item,
+the folder's `ait.py`, and the other files aren't listed as left out.
+
 With `pairs`, files that differ only in that part become one row. For
 `names: "{sample}_R{read}.fastq.gz"` and `pairs: read`, the two files of
-each sample give one row with columns `file_1` and `file_2`.
+each sample give one row with columns `file_1` and `file_2`: a paired
+file's column is `file_` and its value of that part. For
+`names: "{table}_{stage}.csv"` and `pairs: stage`, they're `file_before`
+and `file_after`.
 
 ## A table
 

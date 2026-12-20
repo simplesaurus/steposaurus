@@ -50,7 +50,8 @@ again, leave the item out, or end the run, just as for an action.
 ## A step on the whole table
 
 Define `table` instead, to work on all the rows at once. It gets a pandas
-DataFrame and returns the new one:
+DataFrame and returns the new one, which can have more or fewer rows than
+it was given, such as a row for each measurement in a file:
 
 ```python
 # Number the samples in the order they were run.

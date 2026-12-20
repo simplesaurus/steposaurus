@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pint
 
+from .run_errors import BLANK
 from .units import Quantity, ureg
 from .units import show as show_unit
 
@@ -182,6 +183,8 @@ def _eval(n, cols, refs):
             name = n.id[len(REF_PREFIX):]
             if name not in refs:
                 raise FormulaError(f"there's no input or result called ${name}")
+            if refs[name] is BLANK:
+                raise FormulaError(f"${name} was left blank")
             return refs[name]
         if n.id not in cols:
             raise FormulaError(f"there's no column called {n.id}")

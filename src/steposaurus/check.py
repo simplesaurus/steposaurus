@@ -137,9 +137,9 @@ def _check_inputs(p: Pipeline, say) -> dict:
                     say(b, f"input {name}: default: {e}")
             if "names" in spec:
                 parts = TEMPLATE_PART.findall(str(spec["names"]))
-                if kind not in ("Directory", "File") or not parts:
+                if kind not in ("Directory", "File"):
                     say(b, f"input {name}: names is for a folder of files, with the parts in braces, "
-                           f"like \"{{well}}_t{{time_point}}.tif\"")
+                           f"like \"{{well}}_t{{time_point}}.tif\", or one file's name")
                 for part in parts:
                     if not NAME.match(part):
                         say(b, f"input {name}: {{{part}}} in names: a part's name is letters, digits and _")

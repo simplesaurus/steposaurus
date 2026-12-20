@@ -7,3 +7,17 @@ class RunError(RuntimeError):
 
 class Stopped(RunError):
     """The person said no to an ask: step."""
+
+
+class _Blank:
+    """An optional input the person left blank. A step setting given it as
+    `$name` gets the setting's default; a formula that uses it is an error."""
+
+    def __repr__(self):
+        return "BLANK"
+
+    def __bool__(self):
+        return False
+
+
+BLANK = _Blank()
