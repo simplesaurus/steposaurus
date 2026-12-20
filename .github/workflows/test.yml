@@ -18,6 +18,16 @@ jobs:
           python-version: "3.12"
       - run: python -m unittest discover -v tests
 
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Valid CWL
+        run: for f in apps/*.cwl; do uvx --from cwltool cwltool --validate "$f" || exit 1; done
+      - name: Steposaurus fields and supported CWL
+        run: uvx --with pyyaml python tools/check_apps.py apps/*.cwl
+
   # The copy line itself, as a person would paste it, with the site served
   # locally in place of GitHub Pages. Each runner starts with no
   # ~/.steposaurus, so the first-run setup (uv, then Python) is tested too.

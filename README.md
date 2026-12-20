@@ -37,6 +37,8 @@ Prompt or the Win+R box.
 - `site/`: served by GitHub Pages at https://simplesaurus.github.io/steposaurus/
   (`run.sh`, `run.ps1`, `runner.py`, and a landing page)
 - `examples/example-pipeline.md`: a pipeline file as a user gets it
+- `apps/`: app integrations, one CWL file per app ([how to add one](apps/README.md))
+- `tools/check_apps.py`: checks app files beyond what CWL checks
 - `tests/`: unit tests for the runner's search
 - `.github/workflows/test.yml`: runs the copy line itself on Windows
   (PowerShell and Command Prompt), macOS and Linux, from a clean machine
