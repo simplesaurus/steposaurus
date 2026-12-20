@@ -97,7 +97,7 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
     try:
         for i, b in enumerate(p.steps, 1):
             d = b.data
-            kind = next(k for k in ("action", "calculate", "summarise", "keep-only", "skip", "flag", "ask") if k in d)
+            kind = next(k for k in ("action", "calculate", "summarise", "keep-only", "skip", "flag", "ask", "python") if k in d)
             step = {"heading": b.heading, "line": b.line, "kind": kind, "rows_in": len(current.df)}
             log(f"Step {i}/{len(p.steps)}: {b.heading}" + (f" ({d['action']})" if kind == "action" else ""))
             events.check()
@@ -130,6 +130,17 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
                 reasons = {_index(current, k): str(v).strip() for k, v in left.items() if str(v).strip()}
                 current = leave_out(current, {k: v for k, v in reasons.items() if k is not None}, b.heading)
                 step["answer"] = "yes" + (f", leaving out {len(reasons)}" if reasons else "")
+            elif kind == "python":
+                from .pyblock import read_block, spec_for
+                py = read_block(str(d["python"]), b.line)
+                if py.problems:
+                    raise RunError(f"step “{b.heading}” (line {b.line}): {py.problems[0]}")
+                spec = spec_for(py, f"{p.path.name if p.path else 'pipeline'}, line {b.line + 1}",
+                                {k: v for k, v in refs.items() if k in p.inputs})
+                current, details = run_builtin(spec, {}, current, refs, work / f"{i:02d}-python", log,
+                                               _row_name, events, b.heading)
+                details.update(action="python", about=py.about, packages=py.packages)
+                step.update(details)
             elif kind == "action":
                 name, step_dir = d["action"], work / f"{i:02d}-{d['action']}"
                 if name in apps:
@@ -424,7 +435,9 @@ def _copy_files(t: Table, column: str, target: str, folder: Path, options: dict 
         row = t.df.loc[idx]
         if "{" in target:
             try:
-                name = target.format(**{str(k): v for k, v in row.items()}, number=n)
+                fields = {str(k): v for k, v in row.items()}
+                fields.setdefault("stem", Path(str(row.get("file_name") or f)).stem)   # the name without .jpg
+                name = target.format(**fields, number=n)
             except (KeyError, ValueError, IndexError) as e:
                 raise RunError(f"save: {target!r}: {e} isn't a column these items have") from None
             dest = folder / name

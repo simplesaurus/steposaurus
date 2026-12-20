@@ -20,7 +20,7 @@ NUMBER_TYPES = {"int", "long", "float", "double"}
 FORMS = {"plate-map", "sample-sheet"}
 INPUT_KEYS = {"label", "type", "default", "format", "unit", "names", "columns", "pairs", "form",
               "wells", "labels", "symbols", "doc", "optional", "value"}
-MAIN_KEYS = ("action", "calculate", "summarise", "keep-only", "skip", "flag", "ask")
+MAIN_KEYS = ("action", "calculate", "summarise", "keep-only", "skip", "flag", "ask", "python")
 FILTERS = ("keep-only", "skip", "flag")
 SHARED_KEYS = {"in", "as", "where", "for-each", "order-by"}
 NON_ACTION_KEYS = {
@@ -199,7 +199,19 @@ def _check_step(b: Block, inputs, named, columns, summarised, actions, say):
     if "where" in d:
         _formula(b, d["where"], False, "where", named, columns, say)
 
-    if kind == "action":
+    if kind == "python":
+        from .pyblock import read_block
+        py = read_block(str(d["python"]), b.line)
+        for problem in py.problems:
+            say(b, problem)
+        if not py.about:
+            say(b, "Python: start the block with a comment saying what it does, for the people who run it",
+                "warning")
+        if py.shape == "table" or py.adds is None:
+            columns = None          # what it makes can't be known before it runs
+        elif columns is not None:
+            columns = columns | set(py.adds)
+    elif kind == "action":
         _check_action(b, d, actions, named, say, columns)
         columns = _action_columns(d, actions, columns)
     elif kind in ("calculate", "summarise"):

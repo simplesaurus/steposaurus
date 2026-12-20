@@ -12,6 +12,7 @@ import hashlib
 import importlib.metadata
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,15 +36,38 @@ class EnvError(RuntimeError):
 
 
 def needs(p) -> list[str]:
-    """The optional groups this pipeline's actions use."""
+    """What this pipeline needs installed: the optional groups its actions
+    use, then the packages its Python blocks name (`# packages:`)."""
+    from .pyblock import read_block
     actions = built_in()
     groups = {actions[b.data["action"]].needs for b in p.steps
               if "action" in b.data and b.data["action"] in actions}
-    return sorted(g for g in groups if g)
+    packages = {pkg for b in p.steps if "python" in b.data for pkg in read_block(str(b.data["python"])).packages}
+    return sorted(g for g in groups if g) + sorted(packages)
 
 
-def has_all(groups) -> bool:
-    return all(importlib.util.find_spec(m) for g in groups for m in NEEDS.get(g, ()))
+def split(wanted) -> tuple[list[str], list[str]]:
+    """(optional groups, other packages)."""
+    groups = [g for g in wanted if g in NEEDS]
+    return groups, [w for w in wanted if w not in NEEDS]
+
+
+def _dist(spec: str) -> str:
+    return re.split(r"[\[<>=!~ ]", spec, 1)[0]
+
+
+def _have(spec: str) -> bool:
+    try:
+        installed = importlib.metadata.version(_dist(spec))
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    pinned = re.search(r"==\s*([^,\s]+)", spec)
+    return not pinned or pinned.group(1) == installed
+
+
+def has_all(wanted) -> bool:
+    groups, packages = split(wanted)
+    return all(importlib.util.find_spec(m) for g in groups for m in NEEDS.get(g, ())) and all(map(_have, packages))
 
 
 def env_dir(groups) -> Path:
@@ -73,6 +97,10 @@ def software(groups) -> list[dict]:
     pinned = _pins()
     installed = ready(groups) is not None
     seen = set()
+    groups, packages = split(groups)
+    for spec in packages:
+        rows.append({"name": _dist(spec), "version": _version(_dist(spec)) or spec[len(_dist(spec)):].strip(" =") or "latest",
+                     "source": "PyPI (named in the pipeline)", "status": "Installed" if installed else "Will be installed"})
     for g in groups:
         for m in NEEDS.get(g, ()):
             d = DISTRIBUTIONS.get(m, m)
@@ -94,6 +122,7 @@ def make(groups, say: Callable[[str], None] = lambda s: None) -> Path:
     source = package_source()
     shutil.rmtree(env, ignore_errors=True)
     env.parent.mkdir(parents=True, exist_ok=True)
+    groups, packages = split(groups)
     extras = f"[{','.join(groups)}]" if groups else ""
     if str(source).startswith(("http://", "https://", "git+")):
         spec = f"steposaurus{extras} @ {source}"
@@ -103,7 +132,7 @@ def make(groups, say: Callable[[str], None] = lambda s: None) -> Path:
         spec = f"steposaurus{extras}=={__version__}"
     steps = ([uv, "venv", "--quiet", "--python", sys.executable, str(env)],
              [uv, "pip", "install", "--python", str(python_in(env)), "--only-binary", ":all:",
-              "--constraint", str(CONSTRAINTS), spec])
+              "--constraint", str(CONSTRAINTS), spec, *packages])
     for cmd in steps:
         pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                               text=True, encoding="utf-8", errors="replace")

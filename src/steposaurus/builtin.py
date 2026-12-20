@@ -183,8 +183,8 @@ def set_columns(t: Table, new: dict, rows, units: dict | None = None):
             t.units.pop(col, None)
         values = {k: (str(v) if isinstance(v, Path) else v) for k, v in values.items()}
         series = pd.Series(values, dtype=object).reindex(t.df.index)
-        if col in t.df.columns:  # rows a where: skipped keep what they had
-            keep = ~series.index.isin(list(rows))
+        if col in t.df.columns:  # rows a where: skipped, or that didn't give this column, keep what they had
+            keep = ~series.index.isin([r for r in rows if r in values])
             series[keep] = t.df.loc[keep, col].astype(object)
         present = series.dropna()
         if len(present) and all(isinstance(v, bool) for v in present):

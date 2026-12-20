@@ -58,6 +58,7 @@ class App:
         self.lock = threading.RLock()
         self.worker: subprocess.Popen | None = None
         self.stderr: list[str] = []      # the worker's, for diagnosing
+        self.picking = False              # an Open dialog is showing
         self.phone = None                 # a PhoneUpload, while one is open
         self.phone_input = ""
         self.token = secrets.token_urlsafe(24)
@@ -95,6 +96,13 @@ class App:
                 lines += [f"{k}: {('yes' if v else 'no') if isinstance(v, bool) else v}" for k, v in d.items()
                           if k not in ("action", "as", "in")]
                 source = "App file" if d["action"] in {n for n in load(self.apps)} else "Steposaurus actions"
+            if "python" in d:
+                from ..pyblock import read_block
+                py = read_block(str(d["python"]))
+                lines.append(py.about or "Python")
+                if py.packages:
+                    lines.append("Uses: " + ", ".join(py.packages))
+                source = "Python in the file"
             for key, word in (("calculate", "Calculate"), ("summarise", "Summarise")):
                 if key in d:
                     lines += [f"{word}: {f}" for f in (d[key] if isinstance(d[key], list) else [d[key]])]
@@ -110,7 +118,8 @@ class App:
             if "as" in d:
                 lines.append(f"Named {d['as']}")
             steps.append({"name": b.heading or "Step", "about": section.text if section else "", "lines": lines,
-                          "status": "wait", "from": source, "line": b.line})
+                          "status": "wait", "from": source, "line": b.line,
+                          **({"code": str(d["python"])} if "python" in d else {})})
         intro = next((s.text for s in self.p.sections if s.level == 1), "")
         # Not the copy line's instructions (a quote), which are for before the page opens.
         intro = "\n".join(l for l in intro.splitlines() if not l.lstrip().startswith(">")).strip()
@@ -470,6 +479,24 @@ class App:
         return {"path": str(here), "up": str(here.parent), "sep": os.sep, "places": places,
                 "dirs": dirs[:2000], "files": files[:500], "count": len(files)}
 
+    def pick(self, body: dict) -> dict:
+        """This computer's own Open dialog: {"path"}, {"cancelled"}, or
+        {"fallback"} when none can be shown (the page uses its own)."""
+        from .pick import NoDialog, choose
+        with self.lock:
+            if self.picking:
+                raise Problem("A window to choose a file or folder is already open: look for it behind this one.")
+            self.picking = True
+        try:
+            path = choose(str(body.get("kind") or "folder"), str(body.get("title") or "Choose"),
+                          body.get("start") or str(self.path.parent), body.get("formats") or [])
+        except NoDialog as e:
+            return {"fallback": str(e)}
+        finally:
+            with self.lock:
+                self.picking = False
+        return {"path": path} if path else {"cancelled": True}
+
     def open(self, _) -> None:
         out = self.s["run"] and self.s["run"]["out"]
         if out and os.path.isdir(out):
@@ -505,7 +532,7 @@ class App:
 
 def handler(app: App, port: int):
     posts = {"allow": app.allow, "scan": app.scan, "run": app.run, "control": app.control,
-             "browse": app.browse, "open": app.open, "phone": app.phone_start, "phone-done": app.phone_stop}
+             "browse": app.browse, "pick": app.pick, "open": app.open, "phone": app.phone_start, "phone-done": app.phone_stop}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):

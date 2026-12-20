@@ -281,11 +281,13 @@ const SCREENS = {
         (S.installing || S.error) && panel(S.error ? "Setting up failed" : "Setting up", h("div", { class: "pad" + (S.error ? " error" : "") }, S.error || S.installing, !S.error && h("progress", { "aria-label": "Installing" }))),
         P.about && panel("About", h("div", { class: "pad", style: "white-space: pre-wrap" }, P.about)),
         panel("What it does", h("div", { class: "wrap" }, grid(["Step", "What happens", "Comes from"], grouped(P.steps).map(x => [x.name, x.lines.join("; "), x.from])))),
+        ...P.steps.filter(x => x.code).map(x => panel(`Python it runs: ${x.name} (line ${x.line})`,
+          h("pre", { class: "pad", style: "margin: 0; overflow: auto; max-height: 320px; font-size: 12px" }, x.code))),
         panel("Software it needs", grid(["Name", "Version", "Source", "Status"], S.software.map(x => [x.name, x.version, x.source, x.status])),
           inst && h("div", { class: "pad dim" }, "Installed in the .steposaurus folder in your home folder. No administrator rights needed. Other software on this computer is not changed.")),
         panel("Access", h("div", { class: "wrap" }, grid(["Access", "Where", "When"], [["Read", "The files and folders you choose", "During the run"], ["Write", "The output folder you choose", "During the run"], ["Internet", inst ? "pypi.org" : "None", inst ? "Installing only" : ""], ["Send data", "None", ""]])))),
       h("aside", { class: "col", style: "flex: 0 0 320px" },
-        panel("Pipeline", rows([["Steps", String(P.steps.length)], ["Custom code", P.steps.some(x => x.from === "App file") ? "App files" : "None"], ["Fingerprint", P.sha]])),
+        panel("Pipeline", rows([["Steps", String(P.steps.length)], ["Custom code", [P.steps.some(x => x.from === "App file") && "App files", P.steps.some(x => x.from === "Python in the file") && "Python in the file"].filter(Boolean).join(", ") || "None"], ["Fingerprint", P.sha]])),
         panel("File", h("div", { class: "pad", style: "overflow-wrap: anywhere" }, P.path)),
         S.problems.length ? h("section", { class: "box alert" }, h("h2", { class: "p" }, "Problems"), h("div", { class: "pad error" }, S.problems.join("\n")))
           : panel("Messages", h("div", { class: "pad" }, "You will be asked again if the file changes.")))];
@@ -567,7 +569,27 @@ async function finishPhone() {
 }
 
 // --------------------------------------------- choosing a folder or file
+// This computer's own Open dialog first; the page's own browser only when
+// that can't be shown.
 async function browse(input) {
+  const d = $("dialog"), file = input && input.pick === "file";
+  const what = input ? (file ? "the file" : "the folder") + ": " + cap(input.label) : "the folder to put the results in";
+  put(d, h("h2", { class: "p" }, "Choose " + (file ? "a file" : "a folder")),
+    h("p", { class: "pad", style: "margin: 0; max-width: 420px" }, `A window has opened for you to choose ${what}.`),
+    h("p", { class: "pad dim", style: "margin: 0; max-width: 420px" }, "If you can't see it, it may be behind this browser window."));
+  d.showModal();
+  const start = input ? U.values[input.name] : U.out;
+  let r;
+  try { r = await api("pick", { kind: file ? "file" : "folder", title: "Choose " + what, start: start || "", formats: input ? input.formats : [] }); }
+  catch (e) { r = { error: e.message }; }
+  d.close();
+  if (r.fallback) return browseHere(input);
+  if (r.error) { U.error = r.error; draw(true); return; }
+  if (!r.path) return;
+  if (input) { U.values[input.name] = r.path; U.key = ""; scan(); } else { U.out = r.path; U.key = ""; draw(true); }
+}
+
+async function browseHere(input) {
   const d = $("dialog"), file = input && input.pick === "file";
   let at = null, chosen = "";
   const start = input ? U.values[input.name] : U.out;

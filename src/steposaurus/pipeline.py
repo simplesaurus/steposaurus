@@ -96,6 +96,8 @@ def parse(text: str, path: Path | None = None) -> Pipeline:
                 except yaml.YAMLError as e:
                     data, error = {}, _yaml_error(e)
                 sections[-1].blocks.append(Block(lang, data, i + 1, sections[-1].heading, error))
+            elif lang in ("python", "py"):   # a step written in Python (pyblock.py)
+                sections[-1].blocks.append(Block("step", {"python": "\n".join(body)}, i + 1, sections[-1].heading, ""))
             i = j + 1
             continue
         h = HEADING.match(line)

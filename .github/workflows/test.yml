@@ -40,6 +40,8 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Unit tests (with the locked packages, all optional groups)
         run: uv run --locked --all-extras --python 3.12 python -m unittest discover -v tests
+      - name: A Python block's own packages (OpenCV and Pylette, for the cover palette)
+        run: uv run --locked --all-extras --python 3.12 --with opencv-python-headless --with pylette python -m unittest -v tests.test_pyblock
       - name: The pinned versions installs use match uv.lock
         run: |
           uv export -q --locked --all-extras --no-hashes --no-emit-project --no-header --format requirements.txt -o /tmp/constraints.txt
