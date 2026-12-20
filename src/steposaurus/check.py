@@ -28,7 +28,7 @@ NON_ACTION_KEYS = {
     "keep-only": SHARED_KEYS | {"reason"}, "skip": SHARED_KEYS | {"reason"}, "flag": SHARED_KEYS | {"reason"},
     "ask": {"show", "in"},
 }
-RESULT_KEYS = {"save", "show", "chart"}
+RESULT_KEYS = {"save", "show", "chart", "report"}
 CHART_KEYS = {"data", "mark", "x", "y", "colour", "color", "title"}
 TEMPLATE_PART = re.compile(r"\{([^{}:!]*)(?:[:!][^{}]*)?\}")
 
@@ -75,6 +75,13 @@ def check(p: Pipeline, actions: dict | None = None) -> list[Problem]:
     for b in p.blocks_of("results"):
         if not b.error:
             _check_results(b, named, say)
+    reports = p.blocks_of("report")
+    for b in reports[1:]:
+        say(b, "there's already a ```report block: a pipeline has one report")
+    for b in reports[:1]:
+        from .report import problems as report_problems
+        for message in report_problems(b.data["template"]):
+            say(b, message)
 
     if not p.steps:
         problems.append(Problem(1, "there are no ```step blocks, so there's nothing to run", "warning"))
@@ -339,6 +346,13 @@ def _check_results(b, named, say):
             say(b, f"save: {file!r} must stay inside the results folder: no /, .. or drive letter at the start")
         if file.lower().endswith(".md"):
             say(b, f"save: {file!r}: a results file can't be .md, or the copy line could find it instead of the pipeline")
+    rep = b.data.get("report")
+    if rep is not None:
+        file = rep.get("file") if isinstance(rep, dict) else rep
+        if not isinstance(file, str) or not file.lower().endswith(".md"):
+            say(b, "report: needs a file name ending .md, like report: report.md")
+        elif file.startswith(("/", "\\")) or ".." in re.split(r"[\\/]", file) or re.match(r"^[A-Za-z]:", file):
+            say(b, f"report: {file!r} must stay inside the results folder: no /, .. or drive letter at the start")
     chart = b.data.get("chart")
     for c in (chart if isinstance(chart, list) else [chart] if chart else []):
         if not isinstance(c, dict):

@@ -7,6 +7,9 @@ reads three kinds of fenced block, each YAML:
     ```step      one step; several may sit under one heading
     ```results   what to save, show and chart
 
+and two that aren't YAML: ```python (a step written in Python) and
+```report (the run's report, with {{ }} filled in).
+
 Every other fence (code examples, the copy lines) is left alone.
 """
 
@@ -96,6 +99,8 @@ def parse(text: str, path: Path | None = None) -> Pipeline:
                 except yaml.YAMLError as e:
                     data, error = {}, _yaml_error(e)
                 sections[-1].blocks.append(Block(lang, data, i + 1, sections[-1].heading, error))
+            elif lang == "report":           # the run's report, with {{ }} filled in (report.py)
+                sections[-1].blocks.append(Block("report", {"template": "\n".join(body)}, i + 1, sections[-1].heading, ""))
             elif lang in ("python", "py"):   # a step written in Python (pyblock.py)
                 sections[-1].blocks.append(Block("step", {"python": "\n".join(body)}, i + 1, sections[-1].heading, ""))
             i = j + 1

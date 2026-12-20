@@ -55,7 +55,7 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
                  ask: Callable[[str, object], bool] | None = None,
                  launcher: Callable = install.launcher, log: Callable[[str], None] = lambda s: None,
                  events: Events | None = None, skip_rows: dict | None = None,
-                 folder: Path | None = None) -> RunResult:
+                 folder: Path | None = None, operator: str = "") -> RunResult:
     """Run p. events: who's watching (the page); skip_rows: {row: reason} to
     leave out of the starting table (unticked on the page); folder: the
     results folder to use, instead of a new one under out_root."""
@@ -83,6 +83,8 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
         "inputs": {k: _plain(v) for k, v in inputs.values.items()},
         "notes": inputs.notes, "steps": [],
     }
+    if operator:
+        record["operator"] = operator
     if p.path:
         shutil.copy(p.path, folder / "pipeline.txt")
 
@@ -381,12 +383,37 @@ def _finish(folder: Path, record: dict, current: Table, named: dict, p: Pipeline
         pd.DataFrame(rows).drop(columns=["file"], errors="ignore").to_csv(folder / "left-out.csv", index=False)
         saved.append("left-out.csv")
     record["finished"] = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    saved += _report(folder, record, current, named, p, saved, failed, log)
     record["saved"] = saved
     record["left_out"] = len(current.left_out)
     (folder / "run.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
     finish_work(folder, kept=failed)
     if failed and "stopped" in record and record["stopped"].startswith("saving results"):
         raise RunError(record["stopped"])
+
+
+def _report(folder, record, current, named, p, saved, failed, log) -> list[str]:
+    """The run's report, if the pipeline asks for one: never stops the run."""
+    from . import report
+    file = None
+    for b in p.blocks_of("results"):
+        r = b.data.get("report")
+        if r:
+            file = str(r.get("file", "report.md") if isinstance(r, dict) else r)
+    templates = p.blocks_of("report")
+    if templates and not file:
+        file = "report.md"
+    if not file:
+        return []
+    status = ("Stopped: " if record.get("stopped", "").startswith("stopped") else "Failed: ") + "results are incomplete" \
+        if failed else "Complete"
+    try:
+        report.write(folder, file, record, p, current, named, list(saved), status,
+                     templates[0].data["template"] if templates else None)
+        return [file]
+    except Exception as e:
+        log(f"The report couldn't be written: {e}")
+        return []
 
 
 def latest_with(history: list, column: str):

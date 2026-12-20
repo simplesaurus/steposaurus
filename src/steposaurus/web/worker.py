@@ -88,7 +88,7 @@ def run(job: dict, events: PageEvents) -> None:
         p = read(job["path"])
         skip = {k: v for k, v in (job.get("skip") or {}).items()}
         r = run_pipeline(p, job["given"], load(job.get("apps", [])), log=log, events=events,
-                         skip_rows=_keys(skip), folder=Path(job["out"]))
+                         skip_rows=_keys(skip), folder=Path(job["out"]), operator=job.get("operator") or "")
         emit("done", folder=str(r.folder))
     except Stopped as e:
         emit("stopped", text=str(e), folder=job["out"])
