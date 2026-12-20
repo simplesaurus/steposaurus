@@ -52,6 +52,7 @@ Blocks: `inputs` (one), `step` (one or more), `python` (any), `results`
 | a choice | `type: enum`, `symbols: [a, b]` | `$name` |
 | yes or no | `type: boolean` | `$name` |
 | text | `type: string` | `$name` |
+| a token or password | `type: secret`, `key: host.example` | `$name`, kept in the keychain |
 | any other file | `type: File` | `inputs["name"]` in Python |
 | optional | `type: float?` | left out if blank |
 

@@ -15,11 +15,11 @@ from .pipeline import Block, Pipeline
 from .units import UnitError, quantity, unit
 
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-CWL_TYPES = {"boolean", "int", "long", "float", "double", "string", "enum", "File", "Directory"}
+CWL_TYPES = {"boolean", "int", "long", "float", "double", "string", "enum", "File", "Directory", "secret"}
 NUMBER_TYPES = {"int", "long", "float", "double"}
 FORMS = {"plate-map", "sample-sheet"}
 INPUT_KEYS = {"label", "type", "default", "format", "unit", "names", "columns", "pairs", "form",
-              "wells", "labels", "symbols", "doc", "optional", "value"}
+              "wells", "labels", "symbols", "doc", "optional", "value", "key", "env"}
 MAIN_KEYS = ("action", "calculate", "summarise", "keep-only", "skip", "flag", "ask", "python")
 FILTERS = ("keep-only", "skip", "flag")
 SHARED_KEYS = {"in", "as", "where", "for-each", "order-by"}
@@ -135,6 +135,10 @@ def _check_inputs(p: Pipeline, say) -> dict:
                         say(b, f"input {name}: the default {spec['default']!r} isn't in {spec['unit']}")
                 except UnitError as e:
                     say(b, f"input {name}: default: {e}")
+            if kind == "secret" and "default" in spec:
+                say(b, f"input {name}: a secret can't have a default (it would be in the file for anyone to read)")
+            if kind != "secret" and ("key" in spec or "env" in spec):
+                say(b, f"input {name}: key and env are for secret inputs", "warning")
             if "names" in spec:
                 parts = TEMPLATE_PART.findall(str(spec["names"]))
                 if kind not in ("Directory", "File"):

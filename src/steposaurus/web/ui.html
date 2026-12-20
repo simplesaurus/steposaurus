@@ -308,7 +308,7 @@ const SCREENS = {
 
   setup: {
     bar() {
-      const busy = S.run && RUNNING.includes(S.run.state), need = S.inputs.some(i => !i.optional && !i.default && !U.values[i.name]);
+      const busy = S.run && RUNNING.includes(S.run.state), need = S.inputs.some(i => !i.optional && !i.default && !i.saved && !U.values[i.name]);
       return [S.inputs.filter(i => i.pick).map(i => btn(`Choose ${words(i.name).toLowerCase()}...`, () => browse(i), { title: cap(i.label) })), h("i"),
         btn("Defaults", () => { for (const i of S.inputs) if (!i.pick) U.values[i.name] = i.default; U.key = ""; draw(true); scan(); }), h("i"),
         btn("Run", () => act("run", { values: U.values, off: [...U.off], out: U.out, operator: U.operator }), { class: "b main", disabled: S.problems.length || need || busy || U.busy || !!S.scan_error }),
@@ -320,6 +320,8 @@ const SCREENS = {
         const id = "in-" + i.name, set = e => { U.values[i.name] = e.target.value; U.error = ""; };
         let c;
         if (i.choices.length || i.kind === "boolean") c = h("select", { id, onchange: e => { set(e); scan(); } }, (i.choices.length ? i.choices : ["yes", "no"]).map(x => h("option", {}, x)));
+        else if (i.kind === "secret") c = h("input", { id, type: "password", autocomplete: "off", oninput: set,
+          placeholder: i.saved ? (i.env ? `from ${i.env}, or type to change` : "saved: type to change") : (i.optional ? "optional" : i.env ? `type it, or set ${i.env}` : "type it: it's kept in this computer's keychain") });
         else c = h("input", { id, type: "text", oninput: set, onchange: () => scan(), placeholder: i.optional ? "optional" : i.default });
         c.value = U.values[i.name] || "";
         const row = i.pick ? h("div", { class: i.pick === "folder" ? "row" : "row short" }, c, btn("Browse...", () => browse(i)), i.pick === "folder" && btn("From phone...", () => phone(i))) : i.unit ? h("div", { class: "row short", style: "align-items: center" }, c, h("span", { class: "unit" }, i.unit)) : c;

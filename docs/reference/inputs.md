@@ -100,6 +100,35 @@ $mm_per_px` makes `area_mm2` for each item.
 | `enum` | one of the `symbols` | text |
 | `File` | a file, chosen with **Browse...** | its path; a table is read in |
 | `Directory` | a folder, chosen with **Browse...** or **From phone...** | a row for each file |
+| `secret` | a token or password, typed once | for step settings and Python, never in formulas' output files |
+
+## A secret
+
+A token or password the pipeline needs, such as one for a service it
+calls:
+
+```inputs
+token:
+  label: your access token for the service
+  type: secret
+  key: service.example.com
+  env: SERVICE_TOKEN
+```
+
+The person types it once. It's kept in the computer's keychain (Keychain
+on a Mac, Credential Manager on Windows, the Secret Service on Linux; a
+file only they can read where there's none), and the page says it's saved
+from then on. It never goes into the run's files, the remembered inputs or
+the log: `run.json` and the report say "(secret)".
+
+| Setting | What it does |
+|---|---|
+| `key` | Which secret it is. Pipelines with the same `key` share it, so a token is typed once for all of them. Without one, it belongs to this pipeline. |
+| `env` | An environment variable to use when it's set, for a computer that already has the token there. Nothing is stored then. |
+
+A secret can't have a `default`, since the file is for anyone to read.
+Steps get it as `$name`, and Python as `inputs["name"]`. Keep it out of
+what a step returns or prints: a column or a printed line is shown as it is.
 
 ## A folder of files
 

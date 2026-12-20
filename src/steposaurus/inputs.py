@@ -38,18 +38,26 @@ class Inputs:
 
 
 def resolve(p: Pipeline, given: dict) -> Inputs:
+    from . import secrets_store
     out = Inputs()
+    pid = None
     for name, spec in p.inputs.items():
         if not isinstance(spec, dict):
             continue
         raw = given.get(name, spec.get("default"))
+        if secrets_store.is_secret(spec) and (raw is None or not str(raw).strip()):
+            if pid is None:
+                pid = secrets_store.pipeline_id(p.path.read_text(encoding="utf-8") if p.path and p.path.is_file() else "",
+                                                p.path.stem if p.path else "")
+            raw = secrets_store.lookup(spec, pid, name)
         kind = str(spec.get("type", "")).rstrip("?").removesuffix("[]")
         optional = str(spec.get("type", "")).endswith("?") or spec.get("optional") is True
         label = spec.get("label") or name
         if raw is None or (isinstance(raw, str) and not raw.strip()):
             if optional:
                 continue
-            raise InputError(f"{label}: needs a value")
+            raise InputError(f"{label}: needs a value" + (" (it's a secret: type it on the page, or set "
+                                                          f"{spec['env']})" if spec.get("env") else ""))
         if kind in ("int", "long", "float", "double"):
             try:
                 q = quantity(raw, spec.get("unit"))
@@ -66,7 +74,7 @@ def resolve(p: Pipeline, given: dict) -> Inputs:
             if raw not in (spec.get("symbols") or []):
                 raise InputError(f"{label}: {raw!r} isn't one of {', '.join(map(str, spec.get('symbols') or []))}")
             out.values[name] = raw
-        elif kind == "string":
+        elif kind in ("string", "secret"):
             out.values[name] = str(raw)
         elif kind == "Directory":
             path = Path(str(raw)).expanduser()

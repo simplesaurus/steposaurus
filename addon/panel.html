@@ -170,6 +170,7 @@ const KINDS = [
   ["boolean", "Yes or no"],
   ["string", "Text"],
   ["File", "Another file"],
+  ["secret", "A token or password (kept in the keychain)"],
 ];
 
 function inputBox() {
@@ -190,6 +191,7 @@ function inputBox() {
     if (v === "Directory") { field("format", "File types", "[jpg, png]"); field("names", "How the files are named (optional)", "plate{plate}.jpg"); }
     if (v === "File-table") field("format", "File type", "csv");
     if (v === "File") field("format", "File type (optional)", "zip");
+    if (v === "secret") { field("key", "Shared as (optional: pipelines with the same name share it)", "service.example.com"); field("env", "Environment variable to use if set (optional)", "SERVICE_TOKEN"); }
     fields.optional = $("input", { type: "checkbox" });
     extra.append($("label", {}, fields.optional, "Optional"));
   };
@@ -197,7 +199,7 @@ function inputBox() {
   show();
   const add = () => {
     const f = { name: name.value.trim(), label: label.value.trim(), type: kind.value === "File-table" ? "File" : kind.value, optional: fields.optional.checked };
-    for (const k of ["unit", "default", "format", "names"]) if (fields[k]?.value.trim()) f[k] = fields[k].value.trim();
+    for (const k of ["unit", "default", "format", "names", "key", "env"]) if (fields[k]?.value.trim()) f[k] = fields[k].value.trim();
     if (fields.symbols) f.symbols = fields.symbols.value.split(",").map((s) => s.trim()).filter(Boolean);
     if (kind.value === "File-table" && !f.format) f.format = "csv";
     act({ do: "add-input", input: f }, said);

@@ -33,6 +33,7 @@ from .. import envs
 from ..actions import load_pack
 from ..apps import catalogue, load
 from ..check import check
+from .. import secrets_store
 from ..inputs import InputError, resolve
 from ..install import home as default_home
 from ..pipeline import read
@@ -64,6 +65,8 @@ class App:
         self.phone_input = ""
         self.token = secrets.token_urlsafe(24)
         self.sha = hashlib.sha256(self.text.encode()).hexdigest()
+        # Secrets belong to the id in the file's copy lines, as the run process finds them.
+        self.secret_scope = secrets_store.pipeline_id(self.text, self.path.stem)
         allowed = self.load("allowed.json").get(self.id)
         self.problems = [str(x) for x in check(self.p, self.actions) if x.severity == "error"]
         self.s: dict = {
@@ -140,11 +143,15 @@ class App:
             formats = [formats] if isinstance(formats, str) else list(formats or [])
             if spec.get("form") and not formats:
                 formats = ["csv", "xlsx"]
+            secret = kind == "secret"
             out.append({"name": name, "label": spec.get("label") or name, "kind": kind or spec.get("form", ""),
                         "unit": spec.get("unit") or "", "choices": [str(c) for c in spec.get("symbols") or []],
                         "optional": str(spec.get("type", "")).endswith("?"), "default": default,
                         "pick": pick, "formats": formats, "form": spec.get("form") or "",
-                        "value": last.get(name, default)})
+                        # A secret's value never goes to the page: only whether one is saved.
+                        "value": "" if secret else last.get(name, default),
+                        **({"saved": bool(secrets_store.lookup(spec, self.secret_scope, name)), "env": spec.get("env") or ""}
+                           if secret else {})})
         return out
 
     def touch(self) -> None:
@@ -284,7 +291,16 @@ class App:
             if self.s["items"] and len(skip) >= len(self.s["items"]):
                 raise Problem("No items are selected.")
             operator = str(body.get("operator") or "").strip()[:80]
-            self.store("last.json", self.id, {**{k: str(v) for k, v in values.items()}, "_out": str(out)})
+            secret = set(secrets_store.secret_names(self.p.inputs))
+            for name in secret:   # typed on the page: kept in the keychain, not in last.json
+                typed = str(values.get(name) or "").strip()
+                if typed:
+                    secrets_store.put(secrets_store.key_for(self.p.inputs[name], self.secret_scope, name), typed)
+                    for i in self.s["inputs"]:
+                        if i["name"] == name:
+                            i["saved"] = True
+            self.store("last.json", self.id, {**{k: str(v) for k, v in values.items() if k not in secret},
+                                              "_out": str(out)})
             self.store("last.json", "_operator", operator)
             folder = new_folder(out)
             folder.mkdir(parents=True)

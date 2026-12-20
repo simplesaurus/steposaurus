@@ -34,6 +34,7 @@ from .events import AskOnly, Events, leave_out, run_items
 from .check import SHARED_KEYS, check
 from .cwl import CWLError, collect_outputs, command_line
 from .inputs import resolve
+from .secrets_store import SHOWN, hide, secret_names
 from .pipeline import Pipeline
 from .table import Table, calculate, filter_rows, summarise
 from .units import Quantity, show, ureg
@@ -65,6 +66,10 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
     if errors:
         raise RunError("the pipeline has problems to fix first:\n" + "\n".join(f"  {e}" for e in errors))
     inputs = resolve(p, given)
+    hidden = [str(inputs.values[n]) for n in secret_names(p.inputs) if n in inputs.values]
+    if hidden:
+        plain_log = log
+        log = lambda s: plain_log(hide(str(s), hidden))   # noqa: E731  a secret never reaches the log
     for n in inputs.notes:
         log(f"Note: {n}")
 
@@ -80,7 +85,7 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
         "system": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": platform.python_version(),
         "packages": {m: sys.modules[m].__version__ for m in ("pandas", "pint", "yaml", "numpy") if m in sys.modules},
-        "inputs": {k: _plain(v) for k, v in inputs.values.items()},
+        "inputs": {k: (SHOWN if k in secret_names(p.inputs) else _plain(v)) for k, v in inputs.values.items()},
         "notes": inputs.notes, "steps": [],
     }
     if operator:

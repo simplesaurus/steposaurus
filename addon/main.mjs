@@ -101,6 +101,8 @@ function inputYaml(f) {
   if (f.symbols?.length) lines.push(`  symbols: [${f.symbols.map((s) => JSON.stringify(s)).join(", ")}]`);
   if (f.format) lines.push(`  format: ${f.format}`);
   if (f.names) lines.push(`  names: ${JSON.stringify(f.names)}`);
+  if (f.key) lines.push(`  key: ${JSON.stringify(f.key)}`);
+  if (f.env) lines.push(`  env: ${f.env}`);
   return lines.join("\n") + "\n";
 }
 
