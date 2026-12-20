@@ -12,8 +12,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: python -m unittest discover -v tests
@@ -30,7 +30,7 @@ jobs:
     env:
       STEPOSAURUS_BASE: http://127.0.0.1:8765
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Serve the site
         run: (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) && sleep 2
       - name: Save the example pipeline in Documents
@@ -53,8 +53,8 @@ jobs:
     env:
       STEPOSAURUS_BASE: http://127.0.0.1:8765
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Serve the site
@@ -78,7 +78,7 @@ jobs:
       - name: Paste it in Command Prompt (set up already)
         shell: cmd
         run: |
-          cd %TEMP%
+          cd /d %TEMP%
           powershell -NoProfile -ExecutionPolicy Bypass -c "irm http://127.0.0.1:8765/run.ps1 | iex; steposaurus ygfymw2avi" > out2.txt
           type out2.txt
           findstr /C:"Found it" out2.txt
