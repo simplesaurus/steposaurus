@@ -112,6 +112,8 @@ class App:
             steps.append({"name": b.heading or "Step", "about": section.text if section else "", "lines": lines,
                           "status": "wait", "from": source, "line": b.line})
         intro = next((s.text for s in self.p.sections if s.level == 1), "")
+        # Not the copy line's instructions (a quote), which are for before the page opens.
+        intro = "\n".join(l for l in intro.splitlines() if not l.lstrip().startswith(">")).strip()
         return {"title": self.p.title or self.path.stem, "about": intro, "path": str(self.path), "steps": steps,
                 "sha": self.sha[:12], "groups": self.groups}
 

@@ -69,6 +69,9 @@ uv run --all-extras steposaurus open FILE.md --apps apps
   open only until Done is pressed. `envs.py` makes the environment a pipeline's actions need, pinned
   by `constraints.txt`, which is exported from `uv.lock`:
   `uv export --all-extras --no-hashes --no-emit-project --no-header --format requirements.txt -o src/steposaurus/constraints.txt`
+- `site/`: what copy lines download from Pages. `runner.py` finds the pipeline
+  file and opens its page with the published package, which
+  `scripts/site-package.sh` puts in `site/pkg/` (Pages runs it on each push).
 - `tests/pipelines/`: the five test pipelines, which must pass the check
 
 - `site/`: served by GitHub Pages at https://simplesaurus.github.io/steposaurus/

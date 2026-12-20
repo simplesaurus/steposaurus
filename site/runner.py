@@ -10,16 +10,22 @@ Only the standard library: this runs on a fresh uv-managed Python.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
+import subprocess
 import stat
 import string
 import sys
 import time
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+BASE = os.environ.get("STEPOSAURUS_BASE", "https://simplesaurus.github.io/steposaurus").rstrip("/")
+HOME = Path(os.environ.get("STEPOSAURUS_HOME") or Path.home() / ".steposaurus")
 
 ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
 MAX_MD_BYTES = 5 * 1024 * 1024
@@ -217,15 +223,78 @@ def main(argv: list[str]) -> int:
 
     pipeline = read_pipeline(path)
     say(f"Found it in {time.monotonic() - started:.1f}s: {path}")
-    say("")
     say(f"Pipeline: {pipeline.title}")
-    say(f"Sections: {len(pipeline.sections)}, code blocks: {pipeline.code_blocks}")
-    for s in pipeline.sections:
-        say(f"  - {s}")
-    say("")
-    say("(Running steps isn't written yet: this version only finds and reads the file.)")
-    return 0
+    return start(path, pipeline_id)
 
+
+def get(url: str) -> bytes:
+    if not url.startswith(("http://", "https://")):     # a local folder as the base, for testing
+        return Path(url.removeprefix("file://")).read_bytes()
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return r.read()
+
+
+def package() -> dict | None:
+    """What the site publishes: the steposaurus package, its pinned versions and
+    its apps, saved here so a run works offline once it has worked online."""
+    saved = HOME / "package"
+    try:
+        info = json.loads(get(f"{BASE}/package.json"))
+        if (saved / "package.json").exists() and json.loads((saved / "package.json").read_text()) == info:
+            return info | {"here": str(saved)}
+        new = HOME / "package.new"
+        shutil.rmtree(new, ignore_errors=True)
+        (new / "apps").mkdir(parents=True)
+        (new / "constraints.txt").write_bytes(get(f"{BASE}/{info['constraints']}"))
+        for app in info.get("apps", []):
+            (new / "apps" / Path(app).name).write_bytes(get(f"{BASE}/{app}"))
+        (new / "package.json").write_text(json.dumps(info))
+        shutil.rmtree(saved, ignore_errors=True)
+        new.rename(saved)
+    except (OSError, ValueError, KeyError) as e:
+        if not (saved / "package.json").exists():
+            say(f"steposaurus: couldn't download the program from {BASE} ({e}). Are you connected to the internet?")
+            return None
+        say("(Offline: using the program from last time.)")
+        info = json.loads((saved / "package.json").read_text())
+    return info | {"here": str(saved)}
+
+
+def start(path: Path, pipeline_id: str) -> int:
+    """Open the pipeline's page in the browser, with the published package."""
+    info = package()
+    if info is None:
+        return 1
+    here = Path(info["here"])
+    wheel = info["wheel"] if "://" in info["wheel"] else f"{BASE}/{info['wheel']}"
+    uv = os.environ.get("UV") or str(HOME / "bin" / ("uv.exe" if os.name == "nt" else "uv"))
+    # Its own environment, made once for each published package, with the pinned versions.
+    venv = HOME / "envs" / ("app-" + Path(info["wheel"]).parent.name)
+    exe = venv / ("Scripts/steposaurus.exe" if os.name == "nt" else "bin/steposaurus")
+    if not exe.exists():
+        say("Getting the program ready (once for each new version)...")
+        shutil.rmtree(venv, ignore_errors=True)
+        for step in ([uv, "venv", "--quiet", "--managed-python", "--python", "3.12", str(venv)],
+                     [uv, "pip", "install", "--quiet", "--python", str(venv), wheel,
+                      "--constraint", str(here / "constraints.txt")]):
+            if subprocess.call(step) != 0:
+                shutil.rmtree(venv, ignore_errors=True)
+                say("steposaurus: getting the program ready failed (see above).")
+                return 1
+        for old in (HOME / "envs").glob("app-*"):   # earlier versions
+            if old != venv:
+                shutil.rmtree(old, ignore_errors=True)
+    cmd = [str(exe)]
+    if os.environ.get("STEPOSAURUS_CHECK_ONLY"):     # for testing the copy line: no server
+        cmd += ["check", str(path), "--apps", str(here / "apps")]
+    else:
+        cmd += ["open", str(path), "--id", pipeline_id, "--apps", str(here / "apps")]
+        say("Opening it in your browser (this window must stay open while it runs)...")
+    env = dict(os.environ, STEPOSAURUS_PACKAGE=wheel)
+    try:
+        return subprocess.call(cmd, env=env)
+    except KeyboardInterrupt:
+        return 130
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))

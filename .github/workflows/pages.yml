@@ -5,7 +5,7 @@ name: Publish the site
 on:
   push:
     branches: [main]
-    paths: [site/**, .github/workflows/pages.yml]
+    paths: [site/**, src/**, apps/**, pyproject.toml, uv.lock, scripts/site-package.sh, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Put the package in the site
+        run: scripts/site-package.sh
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -39,11 +42,17 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
       - name: The live site serves this commit's files
         run: |
           base=https://simplesaurus.github.io/steposaurus
-          for f in site/*; do
+          scripts/site-package.sh >/dev/null
+          for f in site/*.* site/pkg/*/*.* site/pkg/*/apps/*; do
             name=${f#site/}
+            case "$name" in *.whl)   # rebuilt here, perhaps not byte for byte: that it's served is enough
+              curl -fsSI "$base/$name" >/dev/null && echo "$name: served" || { echo "$name: not served"; exit 1; }
+              continue ;;
+            esac
             for try in 1 2 3 4 5 6; do
               curl -fsSL "$base/$name?nocache=$GITHUB_SHA" -o served && cmp -s served "$f" && break
               sleep 20
