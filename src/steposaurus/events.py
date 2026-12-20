@@ -23,6 +23,9 @@ class Events:
     def check(self) -> None:
         """Between items: block while paused, raise Stopped to stop."""
 
+    def pictures_moved(self, moved: dict) -> None:
+        """Pictures were moved out of the work folder: {old path: new path}."""
+
     def item_failed(self, name: str, message: str) -> str:
         """An item failed: "retry", "leave" (leave it out, with the message
         as the reason) or "stop"."""

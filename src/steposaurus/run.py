@@ -18,7 +18,6 @@ import json
 import platform
 import shutil
 import sys
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -166,11 +165,11 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
     except Exception as e:
         record["stopped"] = str(e)
         events.step(i - 1, "wait" if isinstance(e, Stopped) else "fail")
-        _finish(folder, record, current, named, p, log, failed=True, history=history)
+        _finish(folder, record, current, named, p, log, failed=True, history=history, events=events)
         if isinstance(e, RunError):
             raise
         raise RunError(f"step “{b.heading}” (line {b.line}): {e}") from e
-    _finish(folder, record, current, named, p, log, history=history)
+    _finish(folder, record, current, named, p, log, history=history, events=events)
     return RunResult(folder, current, named, record, inputs.notes)
 
 
@@ -268,7 +267,9 @@ def _run_action(app: App, d: dict, t: Table, refs: dict, step_dir: Path, launche
         outdir = step_dir / f"{n:03d}-{name}"
         outdir.mkdir(parents=True, exist_ok=True)
         try:
-            cmd = command_line(tool, job, str(outdir), tempfile.gettempdir(), Path("/"))
+            scratch = outdir / "tmp"   # in the work folder, so it goes with it
+            scratch.mkdir(exist_ok=True)
+            cmd = command_line(tool, job, str(outdir), str(scratch), Path("/"))
         except CWLError as e:
             raise RunError(f"{d['action']}: {e}") from None
         if how.folder is not None:
@@ -357,9 +358,14 @@ def _as_ref(t: Table):
 # --- results ---------------------------------------------------------------
 
 def _finish(folder: Path, record: dict, current: Table, named: dict, p: Pipeline, log, failed=False,
-            history: list | None = None):
+            history: list | None = None, events=None):
+    from .tidy import finish_work, keep_pictures
     saved = []
     history = history or [current]
+    # The pictures steps made, kept (shrunk) in pictures/; the work folder goes at the end.
+    moved = keep_pictures(folder, [*history, current, *[t for t in named.values() if isinstance(t, Table)]])
+    if moved and events is not None:
+        events.pictures_moved(moved)
     if not failed:
         for b in p.blocks_of("results"):
             try:
@@ -378,6 +384,7 @@ def _finish(folder: Path, record: dict, current: Table, named: dict, p: Pipeline
     record["saved"] = saved
     record["left_out"] = len(current.left_out)
     (folder / "run.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    finish_work(folder, kept=failed)
     if failed and "stopped" in record and record["stopped"].startswith("saving results"):
         raise RunError(record["stopped"])
 

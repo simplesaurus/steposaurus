@@ -362,6 +362,10 @@ class App:
             r.update(state="ask", ask={"question": e["question"], "show": e["show"], "items": e["items"]})
         elif t == "failed":
             r.update(state="failed", failed={"item": e["item"], "text": e["text"], "can": e["can"]})
+        elif t == "moved":   # the run's pictures, kept out of its work folder
+            m = e["map"]
+            r["pictures"] = {k: [m.get(x, x) for x in v] for k, v in r["pictures"].items()}
+            r["done"] = {k: {c: m.get(x, x) if isinstance(x, str) else x for c, x in v.items()} for k, v in r["done"].items()}
         elif t == "done":
             r.update(state="done", took=time.time() - r["began"])
             self.s["results"] = self.results(Path(e["folder"]), "Complete")
@@ -606,6 +610,8 @@ def start(path: Path, pipeline_id: str | None = None, home: Path | None = None, 
 
 def serve(path: Path, pipeline_id: str | None = None, home: Path | None = None, apps=(), browser=True) -> int:
     server, app, url = start(path, pipeline_id, home, apps)
+    from ..tidy import tidy_envs   # old installs and downloads: in the background, it can take a while
+    threading.Thread(target=tidy_envs, daemon=True).start()
     print(f"\nThe pipeline is open in your browser. If it isn't, open this address:\n  {url}\n\n"
           f"Keep this window open until you have finished. Ctrl+C closes it.", flush=True)
     if browser and not os.environ.get("STEPOSAURUS_NO_BROWSER"):

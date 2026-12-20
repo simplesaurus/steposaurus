@@ -58,6 +58,9 @@ class PageEvents(Events):
         if self.stopping:
             raise Stopped("stopped by the person running it")
 
+    def pictures_moved(self, moved):
+        emit("moved", map=moved)
+
     def item_failed(self, name, message):
         emit("failed", item=name, text=message, can=["retry", "leave", "stop"])
         answer = self._wait_answer()

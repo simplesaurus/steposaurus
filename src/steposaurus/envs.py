@@ -84,7 +84,11 @@ def ready(groups) -> Path | None:
     if has_all(groups):
         return Path(sys.executable)
     env = env_dir(groups)
-    return python_in(env) if (env / "ready").exists() else None
+    if (env / "ready").exists() and python_in(env).exists():   # the marker alone isn't enough
+        from .tidy import used
+        used(env)
+        return python_in(env)
+    return None
 
 
 def software(groups) -> list[dict]:
@@ -117,10 +121,12 @@ def make(groups, say: Callable[[str], None] = lambda s: None) -> Path:
     found = ready(groups)
     if found:
         return found
-    env = env_dir(groups)
+    final = env_dir(groups)
+    env = final.with_name(final.name + ".making")    # made aside, then moved into place whole
     uv = os.environ.get("UV") or shutil.which("uv") or str(home() / "bin" / ("uv.exe" if os.name == "nt" else "uv"))
     source = package_source()
     shutil.rmtree(env, ignore_errors=True)
+    shutil.rmtree(final, ignore_errors=True)
     env.parent.mkdir(parents=True, exist_ok=True)
     groups, packages = split(groups)
     extras = f"[{','.join(groups)}]" if groups else ""
@@ -130,7 +136,9 @@ def make(groups, say: Callable[[str], None] = lambda s: None) -> Path:
         spec = f"steposaurus{extras} @ {Path(source).resolve().as_uri()}"
     else:
         spec = f"steposaurus{extras}=={__version__}"
-    steps = ([uv, "venv", "--quiet", "--python", sys.executable, str(env)],
+    # The real Python, not a virtual environment's (the runner's is deleted when a new version comes).
+    base = getattr(sys, "_base_executable", None) or sys.executable
+    steps = ([uv, "venv", "--quiet", "--relocatable", "--python", base, str(env)],
              [uv, "pip", "install", "--python", str(python_in(env)), "--only-binary", ":all:",
               "--constraint", str(CONSTRAINTS), spec, *packages])
     for cmd in steps:
@@ -144,8 +152,13 @@ def make(groups, say: Callable[[str], None] = lambda s: None) -> Path:
         if pr.wait():
             raise EnvError("The software couldn't be installed. Is this computer connected to the internet?\n"
                            + "\n".join(lines[-12:]))
+    (env / "about.json").write_text(json.dumps({"version": __version__, "wants": sorted(groups) + packages}))
     (env / "ready").write_text("")
-    return python_in(env)
+    env.rename(final)
+    from .tidy import tidy_envs, used
+    used(final)
+    tidy_envs(current=final)
+    return python_in(final)
 
 
 def package_source() -> str:

@@ -91,7 +91,7 @@ uv run --all-extras steposaurus open FILE.md --apps apps
 (Mac/Linux), and `STEPOSAURUS_HOME` at another setup folder:
 
 ```
-python -m unittest discover tests
+python -m unittest discover -s tests -t .
 cd examples && STEPOSAURUS_BASE=$PWD/../site STEPOSAURUS_HOME=/tmp/stego sh ../site/run.sh ygfymw2avi
 ```
 
