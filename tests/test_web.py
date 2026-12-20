@@ -66,6 +66,42 @@ class Server(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.call("GET", "/picture?p=" + str(HERE / "test_web.py"))[0], 404)
 
+    def test_reload(self):
+        c = http.client.HTTPConnection(self.host, self.port, timeout=30)
+        c.request("GET", f"/?t={self.token}", headers={"Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse()
+        r.read()
+        cookie = r.getheader("Set-Cookie").split(";")[0]
+        self.assertIn("HttpOnly", r.getheader("Set-Cookie"))
+        c.request("GET", "/", headers={"Host": f"127.0.0.1:{self.port}", "Cookie": cookie})   # the reload
+        self.assertEqual(c.getresponse().status, 200)
+        c.close()
+        c = http.client.HTTPConnection(self.host, self.port, timeout=30)
+        c.request("POST", "/api/allow", body="{}", headers={"Host": f"127.0.0.1:{self.port}", "Cookie": cookie})
+        self.assertEqual(c.getresponse().status, 403)       # changes still need the page's own key
+
+    def test_a_run_that_cannot_start_is_not_left_going(self):
+        from unittest import mock
+        self.call("POST", "/api/allow", {})
+        self.wait(lambda s: s["screen"] == "setup", "allowing")
+        with mock.patch("steposaurus.envs.ready", return_value=self.tmp / "gone" / "python"):
+            status, r = self.call("POST", "/api/run", {"values": self.values, "out": str(self.tmp / "out")})
+        self.assertEqual(status, 400)
+        self.assertIn("couldn't start", r["error"])
+        self.assertEqual(self.state()["run"]["state"], "error")
+        self.assertFalse(self.app.busy())
+
+    def test_thumbnails(self):
+        from PIL import Image
+        photo = self.tmp / "photo.jpg"
+        Image.new("RGB", (2000, 1500), "blue").save(photo)
+        self.assertEqual(self.call("GET", "/thumb?p=" + str(photo))[0], 404)    # not one of the items
+        self.app.s["items"] = [{"row": "0", "name": "photo", "values": {"file": str(photo)}, "pictures": []}]
+        status, data = self.call("GET", "/thumb?p=" + str(photo))
+        self.assertEqual(status, 200)
+        import io
+        self.assertLessEqual(max(Image.open(io.BytesIO(data)).size), 160)
+
     def test_a_whole_run(self):
         s = self.state()
         self.assertEqual(s["screen"], "first")

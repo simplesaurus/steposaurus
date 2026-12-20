@@ -55,6 +55,7 @@ tr.pick { cursor: pointer; }
 .s-run, .s-ask { background: #cfe3f6; } .s-fail { background: #fbe3e1; }
 .form { padding: 10px; display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
 .form .row { display: flex; gap: 6px; flex-wrap: wrap; } .form .row input { flex: 1 1 100%; min-width: 0; } .form .row.short { flex-wrap: nowrap; } .form .row.short input { flex-basis: 0; }
+img.thumb, span.thumb { display: block; width: 48px; height: 36px; object-fit: cover; background: #e4e4e4; border: 1px solid #cfcfcf; }
 .view { background: #000; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
 .view svg { width: 100%; height: 100%; display: block; }
 .view p { color: #ddd; }
@@ -144,6 +145,10 @@ const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 const isPath = v => typeof v === "string" && /^([A-Za-z]:)?[\\/]/.test(v);
 const short = v => isPath(v) ? v.split(/[\\/]/).pop() : fmt(v);
 const pic = p => `/picture?p=${encodeURIComponent(p)}&t=${encodeURIComponent(TOKEN)}`;
+// A small picture of an item, for the lists: its newest picture, or its file if that's an image.
+const IMAGE = /\.(jpe?g|png|tiff?|webp|gif|bmp)$/i;
+const itemImage = (it, done) => (done && done.length && done[done.length - 1]) || Object.values(it ? it.values : {}).find(v => isPath(v) && IMAGE.test(v));
+const thumb = p => p ? h("img", { class: "thumb", loading: "lazy", alt: "", src: `/thumb?p=${encodeURIComponent(p)}&t=${encodeURIComponent(TOKEN)}`, onerror: e => { e.target.style.visibility = "hidden"; } }) : h("span", { class: "thumb" });
 const RUNNING = ["running", "paused", "ask", "failed"];
 
 let S = null, gone = false;
@@ -330,9 +335,11 @@ const SCREENS = {
       X.n = S.items.length; X.cols = S.columns.join();
       if (!S.items.length) { put(X.items, h("p", { class: "pad dim" }, S.inputs.some(i => i.pick) ? "Choose the inputs to see the items here." : "This pipeline starts with no items.")); return; }
       const cols = S.columns.filter(c => c !== "file_name").slice(0, 10);
-      put(X.items, h("table", {}, h("thead", {}, h("tr", {}, ["Use", "Item", ...cols.map(words)].map(t => h("th", { scope: "col" }, t)))),
+      const pics = S.items.some(it => itemImage(it));
+      put(X.items, h("table", {}, h("thead", {}, h("tr", {}, ["Use", ...(pics ? [""] : []), "Item", ...cols.map(words)].map(t => h("th", { scope: "col" }, t)))),
         h("tbody", {}, S.items.map(it => h("tr", { class: U.off.has(it.row) ? "out" : "" },
           h("td", {}, h("input", { type: "checkbox", style: "display: block; margin: 0", checked: !U.off.has(it.row), "aria-label": "Use " + it.name, onchange: e => { e.target.checked ? U.off.delete(it.row) : U.off.add(it.row); U.offNames = new Set(S.items.filter(x => U.off.has(x.row)).map(x => x.name)); draw(true); } })),
+          pics && h("td", { style: "padding: 2px 4px" }, thumb(itemImage(it))),
           h("td", {}, it.values.file_name || it.name), cols.map(c => h("td", {}, short(it.values[c]))))))));
     },
     foot: () => [U.busy ? "Reading files" : "Ready", S.items.length && `${S.items.length - U.off.size} of ${S.items.length} items selected`],
@@ -362,9 +369,11 @@ const SCREENS = {
       const end = X.log.scrollTop + X.log.clientHeight > X.log.scrollHeight - 30;
       put(X.log, S.log.filter(l => l[1]).slice(-400).map(l => h("div", {}, l[0] + " " + l[1])));
       if (end) X.log.scrollTop = X.log.scrollHeight;
-      const list = runItems(), top = X.list.scrollTop;
-      put(X.list, h("table", {}, h("thead", {}, h("tr", {}, ["Item", "Status"].map(t => h("th", { scope: "col" }, t)))),
+      const list = runItems(), top = X.list.scrollTop, byName = Object.fromEntries(S.items.map(it => [it.name, it]));
+      const img = n => itemImage(byName[n], R.pictures[n]), pics = list.some(it => img(it.name));
+      put(X.list, h("table", {}, h("thead", {}, h("tr", {}, [...(pics ? [""] : []), "Item", "Status"].map(t => h("th", { scope: "col" }, t)))),
         h("tbody", {}, list.map(it => h("tr", { class: "pick " + (it.name === sel ? "sel" : it.left ? "out" : ""), onclick: () => { U.sel = it.name; U.follow = false; draw(); } },
+          pics && h("td", { style: "padding: 2px 4px" }, thumb(img(it.name))),
           h("td", {}, h("button", { type: "button", class: "link", style: "color: inherit; text-decoration: none" }, it.name)), h("td", { title: it.left || "" }, it.status))))));
       X.list.scrollTop = top;
       const vals = sel && R.done[sel];

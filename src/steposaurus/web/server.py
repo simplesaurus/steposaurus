@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import webbrowser
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -257,7 +258,13 @@ class App:
 
     def busy(self) -> bool:
         r = self.s["run"]
-        return bool(r) and r["state"] in ("running", "paused", "ask", "failed")
+        if not r or r["state"] not in ("running", "paused", "ask", "failed"):
+            return False
+        if self.worker is None or self.worker.poll() is not None:   # it died without saying
+            r.update(state="error", error={"text": "The run stopped unexpectedly.", "detail": "\n".join(self.stderr[-20:])})
+            self.mark("fail")
+            return False
+        return True
 
     def run(self, body: dict) -> None:
         self.allowed()
@@ -288,7 +295,14 @@ class App:
             self.s["run"] = {"state": "running", "began": time.time(), "step": 0, "progress": None, "current": "",
                              "out": str(folder), "number": (self.s["run"] or {}).get("number", 0) + 1,
                              "done": {}, "pictures": {}, "left": {names.get(k, k): v for k, v in skip.items()}}
-            self.start_worker(python)
+            try:
+                self.start_worker(python)
+            except OSError as e:
+                self.s["run"].update(state="error", error={"text": f"The run couldn't start ({e}).", "detail": ""})
+                self.mark("fail")
+                self.say(f"The run couldn't start: {e}")
+                raise Problem(f"The run couldn't start ({e}). Try “Install” again.") from None
+            self.say(f"Run {self.s['run']['number']} started. Results: {folder}")
             self.send(cmd="run", job={"path": str(self.path), "given": self.given(values), "skip": skip,
                                       "apps": [str(a) for a in self.apps], "out": str(folder), "operator": operator})
             self.touch()
@@ -342,8 +356,16 @@ class App:
             if st["status"] in ("run", "ask", "fail"):
                 st["status"] = status
 
+    def say(self, text: str) -> None:
+        """A line in the terminal window too, for whoever watches it."""
+        try:
+            print(f"{time.strftime('%H:%M:%S')}  {text}", flush=True)
+        except (OSError, ValueError):
+            pass
+
     def event(self, e: dict) -> None:
         r, t = self.s["run"], e["t"]
+        self.terminal(e)
         if t == "log":
             self.s["log"].append([e["time"], e["text"], ""])
         elif t == "step":
@@ -377,6 +399,26 @@ class App:
             self.mark("fail")
             r.update(state="error", error={"text": e["text"], "detail": e.get("detail", "")})
             self.s["results"] = self.results(Path(e["folder"]), "Failed: results are incomplete")
+
+    def terminal(self, e: dict) -> None:
+        t = e["t"]
+        steps = self.s["pipeline"]["steps"]
+        if t == "log":
+            self.say(e["text"])
+        elif t == "step" and e["status"] == "fail" and 0 <= e["n"] < len(steps):
+            self.say("Failed at step: " + steps[e["n"]]["name"])
+        elif t == "item_done":
+            self.say(f"  {e['n']}/{e['total']} {e['name']}")
+        elif t == "failed":
+            self.say(f"  {e['item']} failed: {e['text']}  (waiting for an answer in the page)")
+        elif t == "ask":
+            self.say(f"Waiting for an answer in the page: {e['question']}")
+        elif t == "done":
+            self.say(f"Finished. Results are in {e['folder']}")
+        elif t == "stopped":
+            self.say("Stopped.")
+        elif t == "error":
+            self.say(f"The run failed: {e['text']}")
 
     def control(self, body: dict) -> None:
         do = body.get("do")
@@ -438,6 +480,7 @@ class App:
                     pass
             elif f.suffix.lower() in TYPES:
                 pictures.append({"name": rel, "path": str(f)})
+        pictures.sort(key=lambda x: x["name"].startswith("pictures/"))   # saved results first, then the steps' own
         return {"status": status, "info": info, "tables": [t for t in tables if t], "charts": charts,
                 "pictures": pictures[:200], "files": files, "folder": str(folder)}
 
@@ -519,6 +562,20 @@ class App:
         root = Path(r["out"]).resolve()
         return f if root in f.parents and f.suffix.lower() in TYPES and f.is_file() else None
 
+    def thumb(self, path: str) -> bytes | None:
+        """A small picture of an item's file (or a run's picture), for the lists."""
+        from .thumbs import thumbnail
+        f = Path(path)
+        with self.lock:
+            known = any(str(v) == path for it in self.s["items"] for v in it["values"].values())
+            r = self.s["run"]
+        if not known and r:
+            try:
+                known = Path(r["out"]).resolve() in f.resolve().parents
+            except OSError:
+                known = False
+        return thumbnail(f) if known and f.is_file() else None
+
     def state(self) -> dict:
         with self.lock:
             s = json.loads(json.dumps(self.s, default=str))
@@ -542,11 +599,13 @@ def handler(app: App, port: int):
         def log_message(self, *a):
             pass
 
-        def reply(self, code, body: bytes, kind="application/json"):
+        def reply(self, code, body: bytes, kind="application/json", cookie=None, cache="no-store"):
             self.send_response(code)
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; "
@@ -558,9 +617,13 @@ def handler(app: App, port: int):
             """The path, if the request came from our own page."""
             u = urlsplit(self.path)
             key = self.headers.get("X-Token") or parse_qs(u.query).get("t", [""])[0]
+            if not key and self.command == "GET":     # a reload: the address has lost its key
+                key = SimpleCookie(self.headers.get("Cookie") or "").get(f"steposaurus{port}")
+                key = key.value if key else ""
             if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}") or \
                     not secrets.compare_digest(key.encode(), app.token.encode()):
-                self.reply(403, b"Open this page from the window Steposaurus runs in.", "text/plain; charset=utf-8")
+                self.reply(403, "This page has closed. To open it again, use the address in the window "
+                                "Steposaurus runs in, or run the pipeline again.".encode(), "text/plain; charset=utf-8")
                 return None
             return u.path
 
@@ -569,9 +632,15 @@ def handler(app: App, port: int):
             if path is None:
                 return
             if path == "/":
-                return self.reply(200, (HERE / "ui.html").read_bytes(), "text/html; charset=utf-8")
+                return self.reply(200, (HERE / "ui.html").read_bytes(), "text/html; charset=utf-8",
+                                  cookie=f"steposaurus{port}={app.token}; HttpOnly; SameSite=Strict; Path=/")
             if path == "/api/state":
                 return self.reply(200, json.dumps(app.state(), default=str).encode())
+            if path == "/thumb":
+                data = app.thumb(unquote(parse_qs(urlsplit(self.path).query).get("p", [""])[0]))
+                if data:
+                    return self.reply(200, data, "image/jpeg", cache="private, max-age=600")
+                return self.reply(404, b"{}")
             if path == "/picture":
                 f = app.picture(unquote(parse_qs(urlsplit(self.path).query).get("p", [""])[0]))
                 if f:

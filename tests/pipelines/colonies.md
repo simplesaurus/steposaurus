@@ -8,7 +8,9 @@
 > powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://simplesaurus.github.io/steposaurus/run.ps1 | iex; steposaurus ne31kfksbs"
 > ```
 >
-> **Mac**: open the *Terminal* app (Applications → Utilities). **Linux**: open a terminal. Then paste:
+> **Mac**: open the *Terminal* app (Applications → Utilities) and paste the line below.
+>
+> **Linux**: open a terminal and paste the line below.
 >
 > ```
 > (curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh ) | sh -s -- ne31kfksbs
