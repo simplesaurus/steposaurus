@@ -5,7 +5,8 @@ name: Publish the site
 on:
   push:
     branches: [main]
-    paths: [site/**, src/**, apps/**, pyproject.toml, uv.lock, scripts/site-package.sh, .github/workflows/pages.yml]
+    paths: [site/**, src/**, apps/**, pyproject.toml, uv.lock, scripts/site-package.sh, scripts/docs.py, docs/**, mkdocs.yml,
+            tests/pipelines/**, tests/more/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Put the package in the site
         run: scripts/site-package.sh
+      - name: Put the documentation in the site (site/docs)
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: uv run --locked --all-extras --python 3.12 --with mkdocs-material==9.8.3 python scripts/docs.py --build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

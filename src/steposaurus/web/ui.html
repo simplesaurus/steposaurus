@@ -80,7 +80,7 @@ dialog { border: 1px solid #8a8a8a; padding: 0; width: min(720px, 94vw); backgro
 .files button:hover { background: #e8f1fa; } .files button[aria-pressed=true] { background: #cfe3f6; }
 .progcharts { display: flex; gap: 14px; margin-top: 8px; }
 .progcharts > div { flex: 1 1 0; min-width: 0; }
-.stepbars svg { max-width: 560px !important; }
+.stepbars svg { max-width: 600px !important; }
 .progcharts svg, .stepbars svg { width: 100%; max-width: 400px; height: auto; display: block; font: 11px "Segoe UI", system-ui, sans-serif; }
 .chart svg { width: 100%; height: auto; display: block; max-height: 420px; }
 @media (max-width: 1000px) { html, body { height: auto; } #body, #screen { flex-wrap: wrap; } #steps, #screen, #screen > * { flex: 1 1 100% !important; } .view { min-height: 300px; } .scroll { max-height: 420px; } }
@@ -262,7 +262,8 @@ function viewer() {
     if (path === shown) return;
     shown = path || "";
     if (!path) { put(box, h("p", {}, empty || "No picture yet")); return; }
-    put(box, h("img", { class: "pic", src: pic(path), alt: short(path), style: `transform: scale(${U.zoom}); filter: brightness(${U.bright}%)` }));
+    const src = path.startsWith("preview:") ? `/thumb?big=1&p=${encodeURIComponent(path.slice(8))}&t=${encodeURIComponent(TOKEN)}` : pic(path);
+    put(box, h("img", { class: "pic", src, alt: short(path.replace(/^preview:/, "")), onerror: e => e.target.replaceWith(h("p", {}, "No picture for this item")), style: `transform: scale(${U.zoom}); filter: brightness(${U.bright}%)` }));
   }
   return { box, show, again() { shown = "\u0000"; } };
 }
@@ -367,7 +368,9 @@ const SCREENS = {
       if (U.follow && R.latest) U.sel = R.latest;
       const sel = U.sel, pics = sel ? R.pictures[sel] || [] : [];
       put(X.cap, sel || "", sel && R.left[sel] ? h("span", {}, ` left out: ${R.left[sel]}`) : "");
-      X.v.show(pics[pics.length - 1], sel ? "No picture for this item" : "Pictures appear here as items are done");
+      // Its newest picture; or a preview of its file, when that's a picture browsers can't show (a TIFF, say).
+      const file = sel && R.done[sel] && R.done[sel].file, preview = typeof file === "string" && IMAGE.test(file) ? "preview:" + file : null;
+      X.v.show(pics[pics.length - 1] || preview, sel ? "No picture for this item" : "Pictures appear here as items are done");
       drawProgress();
       const end = X.log.scrollTop + X.log.clientHeight > X.log.scrollHeight - 30;
       put(X.log, S.log.filter(l => l[1]).slice(-400).map(l => h("div", {}, l[0] + " " + l[1])));
@@ -557,11 +560,11 @@ function stepTimes(R, now) {
 }
 // How long each step took (or has taken so far), as bars.
 function stepBars(rows, title = "Time per step") {
-  const wide = rows.some(r => r.note), W = wide ? 560 : 400, row = 17, L = 140, top = 18, H = top + rows.length * row + 2, max = Math.max(...rows.map(r => r.sec || 0), 0.001), w = W - L - (wide ? 150 : 58);
+  const wide = rows.some(r => r.note), W = wide ? 600 : 400, row = 17, L = wide ? 190 : 140, top = 18, H = top + rows.length * row + 2, max = Math.max(...rows.map(r => r.sec || 0), 0.001), w = W - L - (wide ? 150 : 58);
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": title });
   svg.append(s("text", { x: 0, y: 10, fill: "#444" }, title));
   rows.forEach((r, i) => {
-    const y = top + i * row, name = r.name.length > 20 ? r.name.slice(0, 19) + "…" : r.name;
+    const most = wide ? 30 : 21, y = top + i * row, name = r.name.length > most ? r.name.slice(0, most - 1) + "…" : r.name;
     svg.append(s("text", { x: L - 6, y: y + 11, "text-anchor": "end", fill: r.state === "wait" ? "#767676" : "#1a1a1a" }, s("title", {}, r.name), name),
       s("rect", { x: L, y: y + 2, width: w, height: row - 5, fill: "#f0f0f0" }));
     if (r.sec !== null && r.sec !== undefined) {

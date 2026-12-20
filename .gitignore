@@ -2,3 +2,11 @@ examples/local-*.md
 __pycache__/
 .pixi/
 .venv/
+
+# Made by scripts/docs.py
+/docs/reference/actions.md
+/docs/examples/*.md
+/docs/examples/files/*
+!/docs/examples/files/plants.csv
+/site/docs/
+/build/

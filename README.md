@@ -85,6 +85,22 @@ uv run --all-extras steposaurus open FILE.md --apps apps
 - `.github/workflows/test.yml`: runs the copy line itself on Windows
   (PowerShell and Command Prompt), macOS and Linux, from a clean machine
 
+## Documentation
+
+The documentation is in `docs/` (Markdown, built with MkDocs Material) and
+is published at <https://simplesaurus.github.io/steposaurus/docs/>. It
+follows [Diátaxis](https://diataxis.fr/): tutorials, how-to guides,
+reference, and explanation. `scripts/docs.py` makes the parts that come
+from the code (the actions list, the example pipelines, the tutorial's
+download), and `--build` builds it into `site/docs/`:
+
+```
+uv run --all-extras --with mkdocs-material==9.8.3 python scripts/docs.py --build
+```
+
+`scripts/docs-screenshots.py` retakes the screenshots in `docs/images/`
+from real runs (it needs Playwright).
+
 ## Testing locally
 
 `STEPOSAURUS_BASE` points the scripts at another host, or at a folder

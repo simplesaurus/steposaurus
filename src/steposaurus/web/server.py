@@ -386,7 +386,7 @@ class App:
             r["done"][e["name"]] = {k: v for k, v in e["values"].items() if not str(v).startswith(("/", "\\")) or k == "file"}
             if e["pictures"]:
                 r["pictures"][e["name"]] = e["pictures"]
-                r["latest"] = e["name"]
+            r["latest"] = e["name"]
         elif t == "ask":
             r.update(state="ask", ask={"question": e["question"], "show": e["show"], "items": e["items"]})
         elif t == "failed":
@@ -571,9 +571,10 @@ class App:
         root = Path(r["out"]).resolve()
         return f if root in f.parents and f.suffix.lower() in TYPES and f.is_file() else None
 
-    def thumb(self, path: str) -> bytes | None:
-        """A small picture of an item's file (or a run's picture), for the lists."""
-        from .thumbs import thumbnail
+    def thumb(self, path: str, big: bool = False) -> bytes | None:
+        """A small picture of an item's file (or a run's picture), for the lists;
+        big: a preview, for the viewer, of a picture browsers can't show."""
+        from .thumbs import PREVIEW, SIZE, thumbnail
         f = Path(path)
         with self.lock:
             known = any(str(v) == path for it in self.s["items"] for v in it["values"].values())
@@ -583,7 +584,7 @@ class App:
                 known = Path(r["out"]).resolve() in f.resolve().parents
             except OSError:
                 known = False
-        return thumbnail(f) if known and f.is_file() else None
+        return thumbnail(f, PREVIEW if big else SIZE) if known and f.is_file() else None
 
     def state(self) -> dict:
         with self.lock:
@@ -647,7 +648,8 @@ def handler(app: App, port: int):
             if path == "/api/state":
                 return self.reply(200, json.dumps(app.state(), default=str).encode())
             if path == "/thumb":
-                data = app.thumb(unquote(parse_qs(urlsplit(self.path).query).get("p", [""])[0]))
+                q = parse_qs(urlsplit(self.path).query)
+                data = app.thumb(unquote(q.get("p", [""])[0]), big=q.get("big") == ["1"])
                 if data:
                     return self.reply(200, data, "image/jpeg", cache="private, max-age=600")
                 return self.reply(404, b"{}")
