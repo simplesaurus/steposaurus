@@ -707,6 +707,7 @@ def handler(app: App, port: int):
                 return self.reply(200, (HERE / "ui.html").read_bytes(), "text/html; charset=utf-8",
                                   cookie=f"steposaurus{port}={app.token}; HttpOnly; SameSite=Strict; Path=/")
             if path == "/api/state":
+                app.polled = time.time()
                 return self.reply(200, json.dumps(app.state(), default=str).encode())
             if path == "/thumb":
                 q = parse_qs(urlsplit(self.path).query)
@@ -748,6 +749,83 @@ def start(path: Path, pipeline_id: str | None = None, home: Path | None = None, 
     port = server.server_address[1]
     server.RequestHandlerClass = handler(app, port)
     return server, app, f"http://127.0.0.1:{port}/?t={app.token}"
+
+
+def watch(path: Path, given: dict, out: Path, pipeline_id: str | None = None, home: Path | None = None, apps=(),
+          yes: bool = False, browser: bool = True, linger: float = 300, operator: str = "") -> int:
+    """Run a pipeline from the command line in the page, so a person can watch it.
+
+    The run's log comes out here as it goes, as with `steposaurus run`. An ask:
+    step is answered on the page (or yes here, with yes=True). Once the run has
+    ended, the page stays up for whoever is watching it until its tab is closed,
+    or for `linger` seconds at most. The exit code is the run's: 0 done, 1 not."""
+    server, app, url = start(path, pipeline_id, home, apps)
+    app.polled = 0.0
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"Watch it here: {url}", flush=True)
+    if browser and not os.environ.get("STEPOSAURUS_NO_BROWSER"):
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+    try:
+        return _watched(app, given, out, yes, linger, operator)
+    except KeyboardInterrupt:
+        app.control({"do": "stop"})
+        print("\nStopped.")
+        return 1
+    finally:
+        server.shutdown()
+        app.close()
+
+
+def _watched(app, given: dict, out: Path, yes: bool, linger: float, operator: str) -> int:
+    def say(text):
+        print(f"{time.strftime('%H:%M:%S')}  {text}", flush=True)
+    if app.pack_problems:   # a private pack: try again with a token given on the command line
+        app.get_packs({"values": given})
+    if app.s["screen"] != "setup":   # whoever runs the command has allowed it, as `steposaurus run` does
+        say("Installing what the pipeline needs...")
+        app.install()
+        if app.s["error"]:
+            say(f"Stopped: {app.s['error']}")
+            return 1
+    with app.lock:   # the page shows the values this run used
+        for i in app.s["inputs"]:
+            if i["name"] in given and not i.get("secret"):
+                i["value"] = str(given[i["name"]])
+        app.touch()
+    try:
+        app.run({"values": given, "out": str(out), "operator": operator})
+    except Problem as e:
+        say(f"Stopped: {e}")
+        for p in app.problems:
+            say(f"  {p}")
+        return 1
+    while True:
+        time.sleep(0.25)
+        with app.lock:
+            r = dict(app.s["run"] or {})
+            app.busy()
+        state = r.get("state")
+        if state == "ask" and yes:
+            say(f"{r['ask']['question']} yes (--yes)")
+            app.control({"do": "yes", "left": {}})
+        if state in ("done", "stopped", "error"):
+            break
+    try:
+        saved = json.loads((Path(r["out"]) / "run.json").read_text(encoding="utf-8")).get("saved", [])
+    except (OSError, ValueError):
+        saved = []
+    if state == "done":
+        say(f"Done: results in {r['out']}")
+    else:
+        say(f"{state.capitalize()}: {(r.get('error') or {}).get('text', '')} Results so far in {r['out']}".replace("  ", " "))
+    for f in saved:
+        print(f"  {f}", flush=True)
+    end = time.time() + max(0.0, linger)
+    if linger > 0 and app.polled:
+        say("The page stays open until its tab is closed (Ctrl+C closes it now).")
+        while time.time() < end and time.time() - app.polled < 10:
+            time.sleep(0.5)
+    return 0 if state == "done" else 1
 
 
 def serve(path: Path, pipeline_id: str | None = None, home: Path | None = None, apps=(), browser=True) -> int:

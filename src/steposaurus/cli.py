@@ -26,6 +26,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="an apps/ folder whose actions steps may use (repeatable)")
     r.add_argument("--out", metavar="FOLDER", help="where results folders go (default: results/ beside the file)")
     r.add_argument("--yes", action="store_true", help="answer yes to every ask: step")
+    r.add_argument("--watch", action="store_true",
+                   help="run it in the browser page, so a person can watch it (and answer its questions)")
+    r.add_argument("--no-browser", action="store_true", help="with --watch: print the page's address instead of opening it")
+    r.add_argument("--linger", type=float, default=300, metavar="SECONDS",
+                   help="with --watch: how long the page stays up after the run, while its tab is open (default 300; 0 to end at once)")
+    r.add_argument("--id", help="with --watch: the pipeline's id, from its copy line")
     o = sub.add_parser("open", help="open a pipeline in the browser page, to run it there")
     o.add_argument("file")
     o.add_argument("--apps", action="append", default=[], metavar="FOLDER", help="an apps/ folder (repeatable)")
@@ -99,6 +105,13 @@ def _run(a) -> int:
             return False
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
+    if a.watch:
+        import getpass
+
+        from .web.server import watch
+        out = Path(a.out) if a.out else Path(a.file).resolve().parent / "results"
+        return watch(Path(a.file), given, out.resolve(), a.id, apps=a.apps, yes=a.yes, browser=not a.no_browser,
+                     linger=a.linger, operator=getpass.getuser())
     p = read(a.file)
     from .packs import ensure, tokens
     pack_apps, why = ensure(p, tokens(p, given))

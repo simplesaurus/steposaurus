@@ -34,6 +34,34 @@ Runs a pipeline in the terminal, without the page.
 | `--out FOLDER` | where the run's folder goes; the default is `results/` next to the file |
 | `--yes` | answers yes to every `ask` step, for unattended runs |
 | `--apps FOLDER` | a folder of app files whose actions the steps may use |
+| `--watch` | runs it in the page, so a person can watch it: see below |
+| `--no-browser` | with `--watch`: prints the page's address instead of opening it |
+| `--linger SECONDS` | with `--watch`: how long the page stays up after the run while its tab is open (default 300; `0` ends at once) |
+
+It exits with 0 when the run finished, and 1 when it stopped or failed.
+
+### Watching a run
+
+`--watch` runs the pipeline through the page instead of only in the
+terminal, for a run that someone (or an agent) starts from the command line
+and a person wants to follow:
+
+```
+steposaurus run pipeline.md --watch -i photos=plates/
+```
+
+The page opens on the Run tab and shows the run as it goes, as if it had
+been started there. The terminal shows the same log as a plain
+`steposaurus run`, so an agent running the command reads it as usual.
+
+- An `ask` step waits for an answer on the page, so the person watching
+  decides. With `--yes`, it's answered yes in the terminal instead.
+- Once the run has ended, the page stays up while its tab is open, so the
+  results can be looked at, and the command ends when the tab is closed (or
+  after `--linger` seconds). An agent that shouldn't wait gives `--linger 0`.
+- The first time, a pipeline that needs software installs it, as the page's
+  **Allow and continue** does: whoever runs the command has allowed it.
+- Ctrl+C stops the run.
 
 ## steposaurus open
 
