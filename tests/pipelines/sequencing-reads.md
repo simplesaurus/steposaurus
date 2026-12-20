@@ -11,7 +11,7 @@
 > **Mac**: open the *Terminal* app (Applications → Utilities). **Linux**: open a terminal. Then paste:
 >
 > ```
-> (curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh) | sh -s -- xpsojpk3dx
+> (curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh ) | sh -s -- xpsojpk3dx
 > ```
 >
 > The first run sets things up and takes about a minute. Keep this file saved on the computer; the command finds it by itself.

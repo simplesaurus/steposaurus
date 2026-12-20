@@ -2,7 +2,7 @@
 # steposaurus bootstrap for Mac and Linux.
 #
 # A pipeline file's copy line runs this:
-#   (curl -LsSf <base>/run.sh || wget -qO- <base>/run.sh) | sh -s -- <pipeline-id>
+#   (curl -LsSf <base>/run.sh || wget -qO- <base>/run.sh ) | sh -s -- <pipeline-id>
 #
 # It needs nothing installed beyond curl or wget. The first time, it puts uv
 # (https://docs.astral.sh/uv/) and a copy of Python in ~/.steposaurus: no admin

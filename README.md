@@ -20,7 +20,7 @@ top, one line to copy for each system:
 
 ```
 Windows:    powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://simplesaurus.github.io/steposaurus/run.ps1 | iex; steposaurus <pipeline-id>"
-Mac/Linux:  (curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh) | sh -s -- <pipeline-id>
+Mac/Linux:  (curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh ) | sh -s -- <pipeline-id>
 ```
 
 1. `run.sh` / `run.ps1` put [uv](https://docs.astral.sh/uv/) and a copy of

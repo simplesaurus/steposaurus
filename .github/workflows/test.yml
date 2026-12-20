@@ -57,14 +57,14 @@ jobs:
       - name: Paste the copy line (first run)
         run: |
           cd /tmp
-          (curl -LsSf http://127.0.0.1:8765/run.sh || wget -qO- http://127.0.0.1:8765/run.sh) | sh -s -- xpsojpk3dx | tee out.txt
+          (curl -LsSf http://127.0.0.1:8765/run.sh || wget -qO- http://127.0.0.1:8765/run.sh ) | sh -s -- xpsojpk3dx | tee out.txt
           grep -q "Found it" out.txt
           grep -q "Pipeline: Check and trim sequencing reads" out.txt
           grep -q "OK: no problems" out.txt
       - name: Paste it again (set up already)
         run: |
           cd /tmp
-          (curl -LsSf http://127.0.0.1:8765/run.sh || wget -qO- http://127.0.0.1:8765/run.sh) | sh -s -- xpsojpk3dx | tee out2.txt
+          (curl -LsSf http://127.0.0.1:8765/run.sh || wget -qO- http://127.0.0.1:8765/run.sh ) | sh -s -- xpsojpk3dx | tee out2.txt
           ! grep -q "First run" out2.txt
           ! grep -q "Getting the program ready" out2.txt
           grep -q "OK: no problems" out2.txt
