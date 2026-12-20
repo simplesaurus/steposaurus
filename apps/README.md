@@ -1,7 +1,7 @@
 # App integrations
 
-Each file here teaches Steposaurus to use one app: which bold phrases a
-pipeline can write to call it, what it takes and makes, how to call it, and how
+Each file here teaches Steposaurus to use one app: which actions a
+pipeline's steps can name to use it, what it takes and makes, how to call it, and how
 to get it. A file is a [CWL](https://www.commonwl.org/user_guide/)
 `CommandLineTool`, so it is checked by CWL's own validator and works in other
 CWL runners, plus a few `stego:` fields for what CWL doesn't cover.
@@ -40,9 +40,16 @@ $namespaces:
   stego: https://simplesaurus.github.io/steposaurus/ns#
 ```
 
-**`stego:phrases`** (required): what pipelines write, in bold, to use the app.
-Name the lab work, not the software operation ("Trim the reads", not "Run
-fastp"). A phrase can't be used by two apps.
+**`stego:actions`** (required): the action names pipelines use in a step,
+as in `action: trim-reads`. Lowercase words joined by `-`, naming the lab
+work, not the software (`trim-reads`, not `run-fastp`). A name can't be used
+by two apps. The step's other settings are the tool's CWL `inputs`, by their
+ids:
+
+```step
+action: trim-reads
+shortest: 30
+```
 
 **`stego:install`** (required): ways to get the app, tried in order. Each entry
 has exactly one of:

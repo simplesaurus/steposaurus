@@ -6,6 +6,7 @@ Needs PyYAML. Run cwltool --validate on the same files as well: that checks the
 CWL; this checks the stego: fields and the subset of CWL the runner supports.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -18,7 +19,7 @@ SYSTEMS = {"windows", "mac", "linux"}
 UNSUPPORTED = {"InlineJavascriptRequirement", "DockerRequirement", "ShellCommandRequirement"}
 
 
-def problems(path, doc, seen_phrases):
+def problems(path, doc, seen_actions):
     out = []
     say = out.append
     if doc.get("class") != "CommandLineTool":
@@ -26,15 +27,19 @@ def problems(path, doc, seen_phrases):
     if not doc.get("label"):
         say("needs a label: the app's name and what it does")
 
-    phrases = doc.get("stego:phrases")
-    if not isinstance(phrases, list) or not phrases or not all(isinstance(p, str) and p.strip() for p in phrases):
-        say("stego:phrases must be a list of the phrases pipelines write")
+    if "stego:phrases" in doc:
+        say("stego:phrases is now stego:actions: action names like trim-reads, not sentences")
+    actions = doc.get("stego:actions")
+    if not isinstance(actions, list) or not actions:
+        say("stego:actions must list the action names pipelines use, like [trim-reads]")
     else:
-        for p in phrases:
-            key = " ".join(p.lower().split())
-            if key in seen_phrases:
-                say(f'phrase "{p}" is already used by {seen_phrases[key]}')
-            seen_phrases[key] = path.name
+        for a in actions:
+            if not isinstance(a, str) or not re.match(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", a):
+                say(f"action {a!r}: lowercase words joined by -, naming the lab work, like trim-reads")
+                continue
+            if a in seen_actions:
+                say(f'action {a} is already used by {seen_actions[a]}')
+            seen_actions[a] = path.name
 
     install = doc.get("stego:install")
     if not isinstance(install, list) or not install:

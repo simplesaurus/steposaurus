@@ -13,8 +13,8 @@ $namespaces:
   edam: http://edamontology.org/
   s: https://schema.org/
 
-stego:phrases:
-  - Trim the reads
+stego:actions:
+  - trim-reads
 stego:install:
   # Bioconda builds for Linux and macOS only, so on Windows the runner says
   # fastp isn't available there rather than failing part-way.

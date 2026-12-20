@@ -1,0 +1,20 @@
+[project]
+name = "steposaurus"
+version = "0.2.0"
+description = "Pipelines written as Markdown, run by pasting one line"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.12"
+dependencies = [
+  "pandas>=3.1,<4",
+  "pint>=0.26,<0.27",
+  "pyyaml>=6.0.5,<7",
+  "openpyxl>=3.1.5,<4",
+]
+
+[project.scripts]
+steposaurus = "steposaurus.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"

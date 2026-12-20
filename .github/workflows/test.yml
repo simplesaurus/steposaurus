@@ -36,8 +36,11 @@ jobs:
       STEPOSAURUS_BASE: http://127.0.0.1:8765
     steps:
       - uses: actions/checkout@v5
-      - name: Unit tests
-        run: python3 -m unittest discover -v tests
+      - uses: astral-sh/setup-uv@v7
+      - name: Unit tests (with the locked pandas, pint and PyYAML)
+        run: uv run --locked --python 3.12 python -m unittest discover -v tests
+      - name: The five test pipelines pass the check
+        run: uv run --locked --python 3.12 steposaurus check tests/pipelines/*.md --apps apps
       - name: Serve the site
         run: (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) && sleep 2
       - name: Save the example pipeline in Documents
@@ -66,8 +69,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Unit tests
-        run: python -m unittest discover -v tests
+      - uses: astral-sh/setup-uv@v7
+      - name: Unit tests (with the locked pandas, pint and PyYAML)
+        run: uv run --locked --python 3.12 python -m unittest discover -v tests
       - name: Serve the site
         shell: pwsh
         run: |

@@ -1,3 +1,4 @@
 examples/local-*.md
 __pycache__/
 .pixi/
+.venv/

@@ -5,8 +5,9 @@ person running one needs nothing installed (not even Python) and never has
 to say where the file is.
 
 **Status: early.** The runner finds and reads a pipeline file on Windows,
-macOS and Linux. Running steps isn't written yet; the file format is being
-designed.
+macOS and Linux. The `steposaurus` package (in `src/`) reads and checks
+pipelines in the decided format and works out formula and filter steps, with
+units; running whole pipelines from the copy line isn't wired up yet.
 
 ## How it works
 
@@ -33,6 +34,13 @@ The Windows line has no `$`, so it works pasted into PowerShell, Command
 Prompt or the Win+R box.
 
 ## Layout
+
+- `src/steposaurus/`: the package: `pipeline.py` reads a pipeline file's
+  `inputs`, `step` and `results` blocks; `check.py` lists its problems;
+  `formula.py` and `units.py` work out formulas with units; `table.py` runs
+  calculate, summarise, keep-only, skip and flag; `apps.py` reads app files
+  as actions. `uv run steposaurus check FILE.md --apps apps` checks a file.
+- `tests/pipelines/`: the five test pipelines, which must pass the check
 
 - `site/`: served by GitHub Pages at https://simplesaurus.github.io/steposaurus/
   (`run.sh`, `run.ps1`, `runner.py`, and a landing page)
