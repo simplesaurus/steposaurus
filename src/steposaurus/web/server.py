@@ -146,7 +146,9 @@ class App:
                 continue
             kind = str(spec.get("type", "")).rstrip("?").removesuffix("[]")
             pick = "folder" if kind == "Directory" else "file" if kind == "File" or spec.get("form") else None
-            default = "" if spec.get("default") is None else str(spec["default"])
+            d = spec.get("default")
+            # A yes-or-no default reaches the page as the words its menu shows, not True/False.
+            default = "" if d is None else ("yes" if d else "no") if isinstance(d, bool) else str(d)
             formats = spec.get("format")
             formats = [formats] if isinstance(formats, str) else list(formats or [])
             if spec.get("form") and not formats:
@@ -157,9 +159,10 @@ class App:
                         "optional": str(spec.get("type", "")).endswith("?"), "default": default,
                         "pick": pick, "formats": formats, "form": spec.get("form") or "",
                         # A secret's value never goes to the page: only whether one is saved.
-                        "value": "" if secret else last.get(name, default),
-                        **({"saved": bool(secrets_store.lookup(spec, self.secret_scope, name)), "env": spec.get("env") or ""}
-                           if secret else {})})
+                        "value": "" if secret else (last.get(name, default) if kind != "boolean"
+                                                    or last.get(name) in ("yes", "no") else default),
+                        **({"saved": bool(secrets_store.lookup(spec, self.secret_scope, name)), "env": spec.get("env") or "",
+                            "keychain": secrets_store.has_keychain()} if secret else {})})
         return out
 
     def touch(self) -> None:
@@ -355,7 +358,13 @@ class App:
                 self.say(f"The run couldn't start: {e}")
                 raise Problem(f"The run couldn't start ({e}). Try “Install” again.") from None
             self.say(f"Run {self.s['run']['number']} started. Results: {folder}")
-            self.send(cmd="run", job={"path": str(self.path), "given": self.given(values), "skip": skip,
+            given = self.given(values)
+            for name in secret:   # saved ones too: down the job's pipe, so the run never reads a store or file
+                if name not in given:
+                    v = secrets_store.lookup(self.p.inputs[name], self.secret_scope, name)
+                    if v:
+                        given[name] = v
+            self.send(cmd="run", job={"path": str(self.path), "given": given, "skip": skip,
                                       "apps": [str(a) for a in self.apps], "out": str(folder), "operator": operator})
             self.touch()
 

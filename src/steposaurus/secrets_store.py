@@ -2,8 +2,10 @@
 
 A secret is typed once on the page and kept in the computer's own keychain
 (Keychain on a Mac, Credential Manager on Windows, the Secret Service on
-Linux) through `keyring`. Where there's no keychain (a Linux server, say),
-it goes in ~/.steposaurus/secrets.json, readable only by its owner.
+Linux) through `keyring`. It's never written to a file: where there's no
+keychain (a Linux server, say), it's kept in memory until the page closes,
+and typed again next time. The page hands it to the run process through
+the pipe the job goes down, not a file.
 
 A secret is never written into a run's files, the page's state, the
 remembered values (last.json) or the log. run.json and the report say
@@ -57,26 +59,11 @@ def _keyring():
         return None
 
 
-def _file() -> Path:
-    return home() / "secrets.json"
+MEMORY: dict[str, str] = {}   # where there's no keychain: for as long as this process runs
 
 
-def _read_file() -> dict:
-    try:
-        return json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def _write_file(data: dict) -> None:
-    f = _file()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".new")
-    # Made unreadable to others before anything is written into it.
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump(data, out)
-    os.replace(tmp, f)
+def has_keychain() -> bool:
+    return _keyring() is not None
 
 
 def get(key: str) -> str | None:
@@ -88,20 +75,20 @@ def get(key: str) -> str | None:
                 return v
         except Exception:
             pass
-    return _read_file().get(key) or None
+    return MEMORY.get(key) or None
 
 
-def put(key: str, value: str) -> None:
+def put(key: str, value: str) -> bool:
+    """Keep a secret: True if it's in the keychain, False if only in memory."""
     kr = _keyring()
     if kr is not None:
         try:
             kr.set_password(SERVICE, key, value)
-            return
+            return True
         except Exception:
             pass
-    data = _read_file()
-    data[key] = value
-    _write_file(data)
+    MEMORY[key] = value
+    return False
 
 
 def forget(key: str) -> None:
@@ -111,9 +98,7 @@ def forget(key: str) -> None:
             kr.delete_password(SERVICE, key)
         except Exception:
             pass
-    data = _read_file()
-    if data.pop(key, None) is not None:
-        _write_file(data)
+    MEMORY.pop(key, None)
 
 
 def from_env(spec: dict) -> str | None:

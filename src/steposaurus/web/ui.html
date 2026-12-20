@@ -323,7 +323,7 @@ const SCREENS = {
         let c;
         if (i.choices.length || i.kind === "boolean") c = h("select", { id, onchange: e => { set(e); scan(); } }, (i.choices.length ? i.choices : ["yes", "no"]).map(x => h("option", {}, x)));
         else if (i.kind === "secret") c = h("input", { id, type: "password", autocomplete: "off", oninput: set,
-          placeholder: i.saved ? (i.env ? `from ${i.env}, or type to change` : "saved: type to change") : (i.optional ? "optional" : i.env ? `type it, or set ${i.env}` : "type it: it's kept in this computer's keychain") });
+          placeholder: i.saved ? (i.env ? `from ${i.env}, or type to change` : i.keychain ? "saved in the keychain: type to change" : "kept until this page closes: type to change") : (i.optional ? "optional" : i.keychain ? "type it: it's kept in this computer's keychain" : "type it: with no keychain here, it's kept only until this page closes") });
         else c = h("input", { id, type: "text", oninput: set, onchange: () => scan(), placeholder: i.optional ? "optional" : i.default });
         c.value = U.values[i.name] || "";
         const row = i.pick ? h("div", { class: i.pick === "folder" ? "row" : "row short" }, c, btn("Browse...", () => browse(i)), i.pick === "folder" && btn("From phone...", () => phone(i))) : i.unit ? h("div", { class: "row short", style: "align-items: center" }, c, h("span", { class: "unit" }, i.unit)) : c;
@@ -331,10 +331,12 @@ const SCREENS = {
       };
       return [h("div", { class: "box fill" }, h("h2", { class: "p" }, "Items"), U.part.head, U.part.items),
         h("aside", { class: "col", style: "flex: 0 0 400px" },
-          panel("Inputs", h("div", { class: "form", style: "grid-template-columns: 150px minmax(0, 1fr)" }, S.inputs.map(field))),
-          panel("Output", h("div", { class: "form" }, h("label", { for: "out" }, "Folder"), h("div", { class: "row short" }, h("input", { id: "out", type: "text", value: U.out, oninput: e => U.out = e.target.value }), btn("Browse...", () => browse(null))),
+          // Many inputs: the Inputs panel scrolls rather than running into the panels below it.
+          h("section", { class: "box", style: "flex: 0 1 auto; min-height: 120px; display: flex; flex-direction: column" }, h("h2", { class: "p" }, "Inputs"),
+            h("div", { style: "overflow: auto; min-height: 0" }, h("div", { class: "form", style: "grid-template-columns: 150px minmax(0, 1fr)" }, S.inputs.map(field)))),
+          h("section", { class: "box", style: "flex: none" }, h("h2", { class: "p" }, "Output"), h("div", { class: "form" }, h("label", { for: "out" }, "Folder"), h("div", { class: "row short" }, h("input", { id: "out", type: "text", value: U.out, oninput: e => U.out = e.target.value }), btn("Browse...", () => browse(null))),
             h("label", { for: "op" }, "Operator"), h("input", { id: "op", type: "text", value: U.operator, oninput: e => U.operator = e.target.value }))),
-          h("section", { class: "box fill" }, h("h2", { class: "p" }, "Messages"), U.part.msgs))];
+          h("section", { class: "box fill", style: "min-height: 80px" }, h("h2", { class: "p" }, "Messages"), U.part.msgs))];
     },
     update(force) {
       const X = U.part;

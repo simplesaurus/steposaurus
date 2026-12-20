@@ -2,7 +2,6 @@
 
 import json
 import os
-import stat
 import tempfile
 import threading
 import unittest
@@ -70,18 +69,17 @@ class Store(unittest.TestCase):
 
     def tearDown(self):
         self.env.stop()
+        secrets_store.MEMORY.clear()
 
     def test_the_check(self):
         self.assertEqual([x for x in check(self.p) if x.severity == "error"], [])
         bad = parse(PIPE.replace("  env: TEST_SERVICE_TOKEN\n", "  default: oops\n"), self.path)
         self.assertTrue(any("can't have a default" in x.message for x in check(bad)))
 
-    def test_the_file_store_is_private(self):
-        secrets_store.put("k", "v")
-        self.assertEqual(secrets_store.get("k"), "v")
-        f = self.tmp / "home" / "secrets.json"
-        if os.name != "nt":   # on Windows the file is private by being in the user's own profile
-            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+    def test_no_keychain_means_memory_only(self):
+        self.assertFalse(secrets_store.put("k", "v-in-memory"))
+        self.assertEqual(secrets_store.get("k"), "v-in-memory")
+        self.assertEqual([f for f in self.tmp.rglob("*") if f.is_file() and "v-in-memory" in f.read_text(errors="replace")], [])
         secrets_store.forget("k")
         self.assertIsNone(secrets_store.get("k"))
 
@@ -129,6 +127,7 @@ class Page(unittest.TestCase):
         self.server.shutdown()
         self.app.close()
         self.env.stop()
+        secrets_store.MEMORY.clear()
 
     def call(self, method, path, body=None):
         import http.client
@@ -162,7 +161,12 @@ class Page(unittest.TestCase):
         field = next(i for i in s["inputs"] if i["name"] == "token")
         self.assertTrue(field["saved"])
         self.assertEqual(secrets_store.get("service.example"), TOKEN)
-        for f in [*(self.tmp / "home").rglob("*"), *(self.tmp / "out").rglob("*")]:
+        # Run again without typing it: the page hands the kept one to the run.
+        status, r = self.call("POST", "/api/run", {"values": {}, "out": str(self.tmp / "out")})
+        self.assertEqual(status, 200, r)
+        s = self.wait(lambda s: s["run"]["number"] == 2 and s["run"]["state"] in ("done", "error"), "the second run")
+        self.assertEqual(s["run"]["state"], "done", s["run"].get("error"))
+        for f in self.tmp.rglob("*"):
             if f.is_file():
                 self.assertNotIn(TOKEN, f.read_text(errors="replace"), f)
 

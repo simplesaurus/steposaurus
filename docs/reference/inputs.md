@@ -116,15 +116,16 @@ token:
 ```
 
 The person types it once. It's kept in the computer's keychain (Keychain
-on a Mac, Credential Manager on Windows, the Secret Service on Linux; a
-file only they can read where there's none), and the page says it's saved
-from then on. It never goes into the run's files, the remembered inputs or
-the log: `run.json` and the report say "(secret)".
+on a Mac, Credential Manager on Windows, the Secret Service on Linux), and
+the page says it's saved from then on. It's never written to a file: on a
+computer with no keychain, it's kept in memory until the page closes and
+typed again next time. It never goes into the run's files, the remembered
+inputs or the log: `run.json` and the report say "(secret)".
 
 | Setting | What it does |
 |---|---|
 | `key` | Which secret it is. Pipelines with the same `key` share it, so a token is typed once for all of them. Without one, it belongs to this pipeline. |
-| `env` | An environment variable to use when it's set, for a computer that already has the token there. Nothing is stored then. |
+| `env` | An environment variable to use when it's set, for a machine that's given the token that way, such as a CI runner. Environment variables on a person's computer usually come from a file in plain text (`~/.zshenv`, say), so leave `env` out where the keychain will do. |
 
 A secret can't have a `default`, since the file is for anyone to read.
 Steps get it as `$name`, and Python as `inputs["name"]`. Keep it out of
