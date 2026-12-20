@@ -80,7 +80,8 @@ class Store(unittest.TestCase):
         secrets_store.put("k", "v")
         self.assertEqual(secrets_store.get("k"), "v")
         f = self.tmp / "home" / "secrets.json"
-        self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+        if os.name != "nt":   # on Windows the file is private by being in the user's own profile
+            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
         secrets_store.forget("k")
         self.assertIsNone(secrets_store.get("k"))
 
@@ -95,7 +96,6 @@ class Store(unittest.TestCase):
             self.assertEqual(r.table.df["length"].iloc[0], len("typed!"))
 
     def test_missing_says_how_to_give_it(self):
-        from steposaurus.inputs import InputError
         with self.assertRaisesRegex(Exception, "TEST_SERVICE_TOKEN"):
             run_pipeline(self.p, {}, {}, self.tmp / "out")
 

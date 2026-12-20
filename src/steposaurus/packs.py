@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import urllib.error
@@ -157,8 +158,17 @@ def _by_git(pack: Pack, dest: Path) -> str:
         if r.returncode:
             raise PackError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip() else "git failed")
     commit = run("rev-parse", "HEAD").stdout.strip()
-    shutil.rmtree(dest / ".git", ignore_errors=True)
+    _remove(dest / ".git")
     return commit
+
+
+def _remove(folder: Path) -> None:
+    """Delete a folder, including files git made read-only (which Windows won't delete)."""
+    def writable_then_retry(func, path, _exc):
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    if folder.exists():
+        shutil.rmtree(folder, onexc=writable_then_retry)
 
 
 def fetch(pack: Pack, token: str | None = None) -> Path:
@@ -181,7 +191,7 @@ def fetch(pack: Pack, token: str | None = None) -> Path:
                 why.append(f"{pack.host} can't be reached ({getattr(e, 'reason', e)})")
             except (zipfile.BadZipFile, PackError) as e:
                 why.append(f"the download wasn't a pack ({e})")
-            shutil.rmtree(tmp, ignore_errors=True)
+            _remove(tmp)
             tmp.mkdir()
         if commit is None:
             try:
@@ -194,12 +204,14 @@ def fetch(pack: Pack, token: str | None = None) -> Path:
                 "signing in" in w or "private" in w or "token" in w for w in why) else ""
             raise PackError(f"couldn't get the pack {pack}: " + "; ".join(why) + "." + hint)
         (tmp / MARK).write_text(json.dumps({"git": pack.git, "ref": pack.ref, "commit": commit}))
-        if pack.folder.exists():
-            shutil.rmtree(pack.folder)
+        _remove(pack.folder)
         os.replace(tmp, pack.folder)
         return pack.folder
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            _remove(tmp)
+        except OSError:
+            pass   # a leftover download folder is harmless
 
 
 def describe(pack: Pack) -> dict:
