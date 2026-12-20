@@ -153,10 +153,13 @@ def find_pipeline(pipeline_id: str) -> Path | None:
             break
     if not search.found:
         return None
-    # Copies of the same pipeline: the one changed last.
-    found = sorted(set(search.found), key=lambda p: p.stat().st_mtime, reverse=True)
+    # Copies of the same pipeline: one in the folder the line was pasted in
+    # (or under it) first, then the one changed last.
+    here = Path.cwd().resolve()
+    found = sorted(set(search.found), key=lambda p: (here in p.resolve().parents, p.stat().st_mtime), reverse=True)
     if len(found) > 1:
-        say(f"Found {len(found)} copies of this pipeline; using the newest. The others:")
+        which = "the one in this folder" if here in found[0].resolve().parents else "the newest"
+        say(f"Found {len(found)} copies of this pipeline; using {which}. The others:")
         for p in found[1:]:
             say(f"  {p}")
     return found[0]

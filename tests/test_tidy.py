@@ -7,7 +7,6 @@ import time
 import unittest
 from pathlib import Path
 
-import pandas as pd
 
 from steposaurus import __version__, tidy
 from steposaurus.pipeline import parse

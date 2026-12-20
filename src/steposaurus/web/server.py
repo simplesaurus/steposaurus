@@ -36,7 +36,7 @@ from ..check import check
 from ..inputs import InputError, resolve
 from ..install import home as default_home
 from ..pipeline import read
-from ..run import PICTURES, _items, new_folder
+from ..run import _items, new_folder
 
 HERE = Path(__file__).resolve().parent
 TABLES = (".csv", ".tsv", ".xlsx", ".xls")

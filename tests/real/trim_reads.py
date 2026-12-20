@@ -10,7 +10,6 @@ shows the app ran, its JSON became columns, and the filter used them.
 import gzip
 import json
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 

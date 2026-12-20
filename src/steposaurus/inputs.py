@@ -20,7 +20,7 @@ from . import details
 from .check import TEMPLATE_PART
 from .pipeline import Pipeline
 from .table import Table
-from .units import Quantity, UnitError, quantity, unit
+from .units import UnitError, quantity, unit
 
 TABLE_FORMATS = {"csv", "tsv", "xlsx", "xls"}
 

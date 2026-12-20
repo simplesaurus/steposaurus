@@ -31,6 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
+      - name: No undefined or unused names (Pyflakes rules)
+        run: uvx ruff@0.17.7 check --select F src site scripts tests tools
       - name: Build the documentation (strict)
         run: uv run --locked --all-extras --python 3.12 --with mkdocs-material==9.8.3 python scripts/docs.py --build
 

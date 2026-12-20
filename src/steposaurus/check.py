@@ -194,7 +194,7 @@ def _check_step(b: Block, inputs, named, columns, summarised, actions, say):
     if "in" in d:
         ref = str(d["in"])
         if not ref.startswith("$") or ref[1:] not in named:
-            say(b, f"in: should be $ and the name of an earlier result (as:), like in: $fit")
+            say(b, "in: should be $ and the name of an earlier result (as:), like in: $fit")
         columns = None  # a named result's columns aren't tracked yet
     if "as" in d:
         if not isinstance(d["as"], str) or not NAME.match(d["as"]):

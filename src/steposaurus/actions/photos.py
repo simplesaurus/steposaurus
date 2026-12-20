@@ -32,7 +32,6 @@ def _rgb(item: Item):
         settings={"colours": Setting("choice", "colours", "camera", choices=("camera", "auto", "daylight"))},
         columns={"file": None})
 def develop_raw(item: Item, s):
-    import numpy as np
     import rawpy
     if item.file.suffix.lower() not in RAW:
         raise ActionError(f"{item.file.name} isn't a raw photo")

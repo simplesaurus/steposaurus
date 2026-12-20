@@ -64,6 +64,15 @@ class SearchTest(unittest.TestCase):
         os.utime(old, (past, past))
         self.assertEqual(self.find(), new.resolve())
 
+    def test_the_copy_in_this_folder_wins(self):
+        # Pasted in Downloads/elisa-example: that copy, though another was changed since.
+        here = self.write("Downloads/elisa-example/elisa.md")
+        self.write("Documents/Notes/elisa copy.md")
+        past = time.time() - 3600
+        os.utime(here, (past, past))
+        with mock.patch.object(Path, "cwd", return_value=here.parent):
+            self.assertEqual(self.find(), here.resolve())
+
     def test_depth_limited_walk_does_not_hide_deeper_files(self):
         # cwd is home itself: the depth-3 walk of cwd must not mark deeper folders done.
         with mock.patch.object(Path, "cwd", return_value=self.home):

@@ -11,7 +11,7 @@ import pandas as pd
 from steposaurus.apps import load
 from steposaurus.inputs import InputError, resolve, template_regex
 from steposaurus.install import Launcher
-from steposaurus.pipeline import parse, read
+from steposaurus.pipeline import read
 from steposaurus.run import RunError, run_pipeline
 
 HERE = Path(__file__).parent

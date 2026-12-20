@@ -33,7 +33,7 @@ from .builtin import run_builtin, set_columns
 from .events import AskOnly, Events, leave_out, run_items
 from .check import SHARED_KEYS, check
 from .cwl import CWLError, collect_outputs, command_line
-from .inputs import Inputs, resolve
+from .inputs import resolve
 from .pipeline import Pipeline
 from .table import Table, calculate, filter_rows, summarise
 from .units import Quantity, show, ureg
