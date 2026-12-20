@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import os
 import tempfile
 import threading
 import time
@@ -13,6 +14,7 @@ from steposaurus.envs import has_all
 from steposaurus.web.server import start
 
 HERE = Path(__file__).parent
+os.environ.setdefault("STEPOSAURUS_WORKER_DEBUG", "20")
 
 
 @unittest.skipUnless(has_all(["curves"]), "needs --extra curves")

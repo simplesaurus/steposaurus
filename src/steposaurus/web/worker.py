@@ -8,6 +8,7 @@ answer); events leave on standard output, one JSON object a line.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import sys
 import threading
@@ -77,6 +78,7 @@ def run(job: dict, events: PageEvents) -> None:
     from ..inputs import InputError
     from ..pipeline import read
     from ..run import run_pipeline
+    log("Starting")
     try:
         for folder in job.get("apps", []):
             load_pack(folder)
@@ -103,6 +105,11 @@ def _keys(skip: dict) -> dict:
 
 
 def main() -> None:
+    debug = os.environ.get("STEPOSAURUS_WORKER_DEBUG")
+    if debug:   # where every thread is, after this many seconds: for a run that hangs
+        import faulthandler
+        faulthandler.dump_traceback_later(float(debug), repeat=True, file=sys.stderr)
+    emit("hello", pid=os.getpid())
     events = PageEvents()
     worker = None
     for line in sys.stdin:
