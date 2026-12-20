@@ -1,0 +1,555 @@
+"""The page a pipeline runs in: a small web server for this computer only.
+
+It listens on 127.0.0.1, and every request must carry the secret in the
+page's address, so neither another computer nor another website's page can
+use it. The first time a pipeline (or a changed copy of it) is opened, the
+page shows what it does and needs, and nothing is installed or run until the
+person allows it. Runs happen in a worker process (worker.py).
+
+Began as the run-steps prototype's stego_server.py; its security and the
+page's frame carry over, its step model doesn't.
+"""
+
+from __future__ import annotations
+
+import getpass
+import hashlib
+import json
+import os
+import secrets
+import signal
+import string
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from .. import envs
+from ..actions import load_pack
+from ..apps import catalogue, load
+from ..check import check
+from ..inputs import InputError, resolve
+from ..install import home as default_home
+from ..pipeline import read
+from ..run import PICTURES, _items, new_folder
+
+HERE = Path(__file__).resolve().parent
+TABLES = (".csv", ".tsv", ".xlsx", ".xls")
+TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+
+class Problem(Exception):
+    """Shown on the page as it is."""
+
+
+class App:
+    def __init__(self, path: Path, pipeline_id: str, home: Path, apps: list[Path]):
+        self.path, self.id, self.home, self.apps = path.resolve(), pipeline_id, home, [Path(a) for a in apps]
+        for folder in self.apps:
+            load_pack(folder)
+        self.text = self.path.read_text(encoding="utf-8")
+        self.p = read(self.path)
+        self.actions = catalogue(load(self.apps))
+        self.groups = envs.needs(self.p)
+        self.lock = threading.RLock()
+        self.worker: subprocess.Popen | None = None
+        self.token = secrets.token_urlsafe(24)
+        self.sha = hashlib.sha256(self.text.encode()).hexdigest()
+        allowed = self.load("allowed.json").get(self.id)
+        self.problems = [str(x) for x in check(self.p, self.actions) if x.severity == "error"]
+        self.s: dict = {
+            "rev": 0, "screen": "setup" if allowed == self.sha and envs.ready(self.groups) else "first",
+            "changed": bool(allowed and allowed != self.sha), "installing": "", "error": "",
+            "pipeline": self.describe(), "software": envs.software(self.groups), "problems": self.problems,
+            "items": [], "columns": [], "notes": [], "scan_error": "", "log": [], "run": None, "results": None,
+            "operator": self.load("last.json").get("_operator") or self.user(),
+        }
+        self.s["inputs"] = self.inputs()
+        self.s["out"] = self.load("last.json").get(self.id, {}).get("_out") or str(self.path.parent / "results")
+
+    # ---- what the page shows
+
+    @staticmethod
+    def user() -> str:
+        try:
+            return getpass.getuser()
+        except Exception:
+            return ""
+
+    def describe(self) -> dict:
+        steps = []
+        for b in self.p.steps:
+            d = b.data if isinstance(b.data, dict) else {}
+            section = next((s for s in self.p.sections if b in s.blocks), None)
+            lines, source = [], "Steposaurus"
+            if "action" in d:
+                spec = self.actions.get(d["action"], {})
+                lines.append(spec.get("label") or d["action"])
+                lines += [f"{k}: {('yes' if v else 'no') if isinstance(v, bool) else v}" for k, v in d.items()
+                          if k not in ("action", "as", "in")]
+                source = "App file" if d["action"] in {n for n in load(self.apps)} else "Steposaurus actions"
+            for key, word in (("calculate", "Calculate"), ("summarise", "Summarise")):
+                if key in d:
+                    lines += [f"{word}: {f}" for f in (d[key] if isinstance(d[key], list) else [d[key]])]
+            for key, word in (("keep-only", "Keep only"), ("skip", "Skip"), ("flag", "Flag")):
+                if key in d:
+                    lines += [f"{word}: {d[key]}", f"Reason: {d.get('reason', '')}"]
+            if "ask" in d:
+                lines.append(f"Ask: “{d['ask']}”")
+            if "for-each" in d and "action" not in d:
+                lines.append(f"For each {d['for-each']}")
+            if "where" in d and "action" not in d:
+                lines.append(f"Only where {d['where']}")
+            if "as" in d:
+                lines.append(f"Named {d['as']}")
+            steps.append({"name": b.heading or "Step", "about": section.text if section else "", "lines": lines,
+                          "status": "wait", "from": source, "line": b.line})
+        intro = next((s.text for s in self.p.sections if s.level == 1), "")
+        return {"title": self.p.title or self.path.stem, "about": intro, "path": str(self.path), "steps": steps,
+                "sha": self.sha[:12], "groups": self.groups}
+
+    def inputs(self) -> list[dict]:
+        last = self.load("last.json").get(self.id, {})
+        out = []
+        for name, spec in self.p.inputs.items():
+            if not isinstance(spec, dict):
+                continue
+            kind = str(spec.get("type", "")).rstrip("?").removesuffix("[]")
+            pick = "folder" if kind == "Directory" else "file" if kind == "File" or spec.get("form") else None
+            default = "" if spec.get("default") is None else str(spec["default"])
+            formats = spec.get("format")
+            formats = [formats] if isinstance(formats, str) else list(formats or [])
+            if spec.get("form") and not formats:
+                formats = ["csv", "xlsx"]
+            out.append({"name": name, "label": spec.get("label") or name, "kind": kind or spec.get("form", ""),
+                        "unit": spec.get("unit") or "", "choices": [str(c) for c in spec.get("symbols") or []],
+                        "optional": str(spec.get("type", "")).endswith("?"), "default": default,
+                        "pick": pick, "formats": formats, "form": spec.get("form") or "",
+                        "value": last.get(name, default)})
+        return out
+
+    def touch(self) -> None:
+        self.s["rev"] += 1
+
+    # ---- small files in ~/.steposaurus
+
+    def load(self, name: str) -> dict:
+        try:
+            return json.loads((self.home / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def store(self, name: str, key: str, value) -> None:
+        self.home.mkdir(parents=True, exist_ok=True)
+        data = self.load(name)
+        data[key] = value
+        tmp = self.home / (name + ".new")
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        os.replace(tmp, self.home / name)
+
+    # ---- allowing and installing
+
+    def allow(self, _) -> None:
+        with self.lock:
+            if self.s["installing"]:
+                return
+            self.s.update(installing="Starting", error="")
+            self.touch()
+        threading.Thread(target=self.install, daemon=True).start()
+
+    def install(self) -> None:
+        def say(t):
+            with self.lock:
+                self.s["installing"] = t
+                self.touch()
+        try:
+            envs.make(self.groups, say)
+            self.store("allowed.json", self.id, self.sha)
+            with self.lock:
+                self.s.update(screen="setup", installing="", software=envs.software(self.groups))
+                self.touch()
+        except (envs.EnvError, OSError) as e:
+            with self.lock:
+                self.s.update(installing="", error=str(e))
+                self.touch()
+
+    # ---- choosing inputs: the items they make
+
+    def given(self, values: dict) -> dict:
+        out = {}
+        for i in self.s["inputs"]:
+            v = str(values.get(i["name"], "")).strip()
+            if v:
+                out[i["name"]] = v
+        return out
+
+    def allowed(self) -> None:
+        if self.s["screen"] != "setup":
+            raise Problem("Allow this pipeline first.")
+
+    def scan(self, body: dict) -> None:
+        self.allowed()
+        if self.busy():
+            raise Problem("A run is going on.")
+        try:
+            inputs = resolve(self.p, self.given(body.get("values") or {}))
+        except InputError as e:
+            with self.lock:
+                self.s.update(items=[], columns=[], notes=[], scan_error=str(e))
+                self.touch()
+            return
+        items = _items(inputs.main) if inputs.main is not None else []
+        cols = [c for c in (list(inputs.main.df.columns) if inputs.main is not None else []) if c not in ("file",)]
+        with self.lock:
+            self.s.update(items=items, columns=cols, notes=inputs.notes, scan_error="")
+            self.touch()
+
+    # ---- running
+
+    def busy(self) -> bool:
+        r = self.s["run"]
+        return bool(r) and r["state"] in ("running", "paused", "ask", "failed")
+
+    def run(self, body: dict) -> None:
+        self.allowed()
+        if self.problems:
+            raise Problem("This pipeline has problems to fix first (see Messages).")
+        out = Path(str(body.get("out") or "")).expanduser()
+        if not out.is_absolute():
+            raise Problem("Choose the output folder.")
+        values = body.get("values") or {}
+        python = envs.ready(self.groups)
+        if python is None:
+            raise Problem("The software this pipeline needs isn't installed yet.")
+        with self.lock:
+            if self.busy():
+                raise Problem("A run is going on.")
+            skip = {str(k): "Not selected at setup" for k in body.get("off") or []}
+            if self.s["items"] and len(skip) >= len(self.s["items"]):
+                raise Problem("No items are selected.")
+            operator = str(body.get("operator") or "").strip()[:80]
+            self.store("last.json", self.id, {**{k: str(v) for k, v in values.items()}, "_out": str(out)})
+            self.store("last.json", "_operator", operator)
+            folder = new_folder(out)
+            folder.mkdir(parents=True)
+            for st in self.s["pipeline"]["steps"]:
+                st["status"] = "wait"
+            names = {it["row"]: it["name"] for it in self.s["items"]}
+            self.s.update(log=[], results=None, operator=operator)
+            self.s["run"] = {"state": "running", "began": time.time(), "step": 0, "progress": None, "current": "",
+                             "out": str(folder), "number": (self.s["run"] or {}).get("number", 0) + 1,
+                             "done": {}, "pictures": {}, "left": {names.get(k, k): v for k, v in skip.items()}}
+            self.start_worker(python)
+            self.send(cmd="run", job={"path": str(self.path), "given": self.given(values), "skip": skip,
+                                      "apps": [str(a) for a in self.apps], "out": str(folder), "operator": operator})
+            self.touch()
+
+    def start_worker(self, python: Path) -> None:
+        if self.worker and self.worker.poll() is None:
+            self.worker.kill()
+        env = {**os.environ, "PYTHONUTF8": "1"}
+        src = str(HERE.parent.parent)
+        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "") \
+            if Path(python) == Path(sys.executable) else env.get("PYTHONPATH", "")
+        self.worker = subprocess.Popen([str(python), "-m", "steposaurus.web.worker"], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                       errors="replace", env=env)
+        threading.Thread(target=self.listen, args=(self.worker,), daemon=True).start()
+        threading.Thread(target=self.drain, args=(self.worker,), daemon=True).start()
+
+    def send(self, **msg) -> None:
+        if self.worker and self.worker.poll() is None:
+            self.worker.stdin.write(json.dumps(msg) + "\n")
+            self.worker.stdin.flush()
+
+    def drain(self, worker) -> None:
+        for line in worker.stderr:   # warnings from libraries: into the log's details
+            line = line.rstrip()
+            if line and "Warning" not in line:
+                with self.lock:
+                    self.s["log"].append([time.strftime("%H:%M:%S"), "", line[:500]])
+
+    def listen(self, worker) -> None:
+        for line in worker.stdout:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            with self.lock:
+                self.event(e)
+                self.touch()
+        with self.lock:
+            r = self.s["run"]
+            if r and worker is self.worker and r["state"] in ("running", "paused", "ask", "failed"):
+                r.update(state="error", error={"text": "The part of Steposaurus doing the run stopped unexpectedly. "
+                                                       "The computer may have run out of memory.", "detail": ""})
+                self.mark("fail")
+                self.touch()
+
+    def mark(self, status: str) -> None:
+        for st in self.s["pipeline"]["steps"]:
+            if st["status"] in ("run", "ask", "fail"):
+                st["status"] = status
+
+    def event(self, e: dict) -> None:
+        r, t = self.s["run"], e["t"]
+        if t == "log":
+            self.s["log"].append([e["time"], e["text"], ""])
+        elif t == "step":
+            self.s["pipeline"]["steps"][e["n"]]["status"] = e["status"]
+            if e["status"] == "run":
+                r.update(step=e["n"], progress=None, current="")
+        elif t == "item":
+            r.update(progress=[e["n"] - 1, e["total"]], current=e["name"])
+        elif t == "item_done":
+            r["progress"] = [e["n"], e["total"]]
+            r["done"][e["name"]] = {k: v for k, v in e["values"].items() if not str(v).startswith(("/", "\\")) or k == "file"}
+            if e["pictures"]:
+                r["pictures"][e["name"]] = e["pictures"]
+                r["latest"] = e["name"]
+        elif t == "ask":
+            r.update(state="ask", ask={"question": e["question"], "show": e["show"], "items": e["items"]})
+        elif t == "failed":
+            r.update(state="failed", failed={"item": e["item"], "text": e["text"], "can": e["can"]})
+        elif t == "done":
+            r.update(state="done", took=time.time() - r["began"])
+            self.s["results"] = self.results(Path(e["folder"]), "Complete")
+        elif t == "stopped":
+            self.mark("wait")
+            r.update(state="stopped", took=time.time() - r["began"])
+            self.s["results"] = self.results(Path(e["folder"]), "Stopped: results are incomplete")
+        elif t == "error":
+            self.mark("fail")
+            r.update(state="error", error={"text": e["text"], "detail": e.get("detail", "")})
+            self.s["results"] = self.results(Path(e["folder"]), "Failed: results are incomplete")
+
+    def control(self, body: dict) -> None:
+        do = body.get("do")
+        with self.lock:
+            r = self.s["run"]
+            if not r:
+                return
+            if do == "pause" and r["state"] == "running":
+                self.send(cmd="pause")
+                r["state"] = "paused"
+            elif do == "resume" and r["state"] == "paused":
+                self.send(cmd="resume")
+                r["state"] = "running"
+            elif do == "stop" and self.busy():
+                self.send(cmd="stop")
+            elif do in ("retry", "leave") and r["state"] == "failed":
+                if do == "leave":
+                    r["left"][r["failed"]["item"]] = r["failed"]["text"]
+                r["state"] = "running"
+                self.send(cmd="answer", answer=do)
+            elif do == "yes" and r["state"] == "ask":
+                left = {str(k): str(v).strip() for k, v in (body.get("left") or {}).items()}
+                if not all(left.values()):
+                    raise Problem("Give a reason for each item you leave out.")
+                if r["ask"]["items"] and len(left) >= len(r["ask"]["items"]):
+                    raise Problem("Every item is left out. Keep at least one, or stop the run.")
+                names = {it["row"]: it["name"] for it in r["ask"]["items"]}
+                r["left"].update({names.get(k, k): v for k, v in left.items()})
+                r["state"] = "running"
+                self.send(cmd="answer", answer={"go": True, "left": left})
+            self.touch()
+
+    # ---- results
+
+    def results(self, folder: Path, status: str) -> dict:
+        info, record = [], {}
+        try:
+            record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        info = [["Pipeline", record.get("pipeline", self.p.title)], ["Started", record.get("started", "")],
+                ["Finished", record.get("finished", "")], ["Operator", self.s.get("operator") or ""],
+                ["Computer", record.get("system", "")], ["Steposaurus", record.get("steposaurus", "")],
+                ["Folder", str(folder)]]
+        if record.get("stopped"):
+            info.append(["Stopped", record["stopped"]])
+        tables, charts, pictures, files = [], [], [], []
+        for f in sorted(folder.rglob("*")):
+            if not f.is_file() or "work" in f.relative_to(folder).parts:
+                continue
+            rel = f.relative_to(folder).as_posix()
+            files.append(rel)
+            if f.suffix.lower() in TABLES:
+                tables.append(self.table(f, rel))
+            elif f.name.endswith(".vl.json"):
+                try:
+                    charts.append({"name": rel, "spec": json.loads(f.read_text(encoding="utf-8"))})
+                except ValueError:
+                    pass
+            elif f.suffix.lower() in TYPES:
+                pictures.append({"name": rel, "path": str(f)})
+        return {"status": status, "info": info, "tables": [t for t in tables if t], "charts": charts,
+                "pictures": pictures[:200], "files": files, "folder": str(folder)}
+
+    @staticmethod
+    def table(f: Path, name: str) -> dict | None:
+        import pandas as pd
+        try:
+            df = pd.read_excel(f) if f.suffix.lower() in (".xlsx", ".xls") else \
+                pd.read_csv(f, sep="\t" if f.suffix.lower() == ".tsv" else ",")
+        except Exception:
+            return None
+        rows = json.loads(df.head(500).to_json(orient="values", date_format="iso"))
+        return {"name": name, "heads": [str(c) for c in df.columns], "rows": rows, "total": len(df)}
+
+    # ---- the page's other requests
+
+    def browse(self, body: dict) -> dict:
+        """Folders, and files of the wanted kinds, at a path on this computer."""
+        kinds = tuple("." + str(k).lower().lstrip(".") for k in body.get("formats") or [])
+        home = Path.home()
+        places = [{"name": n, "path": str(p)} for n, p in
+                  [("Home", home), *((n, home / n) for n in ("Desktop", "Documents", "Downloads"))] if p.is_dir()]
+        if os.name == "nt":
+            places += [{"name": f"{c}:", "path": f"{c}:\\"} for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
+        else:
+            places += [{"name": d.name, "path": str(d)} for m in ("/Volumes", "/media/" + self.user(),
+                       "/run/media/" + self.user(), "/mnt", "/data")
+                       if os.path.isdir(m) for d in sorted(Path(m).iterdir()) if d.is_dir()]
+        here = Path(body.get("path") or home).expanduser()
+        while not here.is_dir() and here != here.parent:
+            here = here.parent
+        dirs, files = [], []
+        try:
+            for e in sorted(os.scandir(here), key=lambda e: e.name.lower()):
+                if e.name.startswith((".", "$")):
+                    continue
+                if e.is_dir():
+                    dirs.append(e.name)
+                elif not kinds or e.name.lower().endswith(kinds):
+                    files.append(e.name)
+        except OSError:
+            raise Problem(f"The folder {here} can't be opened.") from None
+        return {"path": str(here), "up": str(here.parent), "sep": os.sep, "places": places,
+                "dirs": dirs[:2000], "files": files[:500], "count": len(files)}
+
+    def open(self, _) -> None:
+        out = self.s["run"] and self.s["run"]["out"]
+        if out and os.path.isdir(out):
+            if os.name == "nt":
+                os.startfile(out)  # type: ignore[attr-defined]
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", out],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def picture(self, path: str) -> Path | None:
+        """A picture the page may show: only from this run's folder."""
+        r = self.s["run"]
+        if not r:
+            return None
+        f = Path(path).resolve()
+        root = Path(r["out"]).resolve()
+        return f if root in f.parents and f.suffix.lower() in TYPES and f.is_file() else None
+
+    def state(self) -> dict:
+        with self.lock:
+            return json.loads(json.dumps(self.s, default=str))
+
+    def close(self) -> None:
+        if self.worker and self.worker.poll() is None:
+            self.worker.kill()
+
+
+def handler(app: App, port: int):
+    posts = {"allow": app.allow, "scan": app.scan, "run": app.run, "control": app.control,
+             "browse": app.browse, "open": app.open}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def reply(self, code, body: bytes, kind="application/json"):
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; "
+                             "style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def ok(self) -> str | None:
+            """The path, if the request came from our own page."""
+            u = urlsplit(self.path)
+            key = self.headers.get("X-Token") or parse_qs(u.query).get("t", [""])[0]
+            if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}") or \
+                    not secrets.compare_digest(key.encode(), app.token.encode()):
+                self.reply(403, b"Open this page from the window Steposaurus runs in.", "text/plain; charset=utf-8")
+                return None
+            return u.path
+
+        def do_GET(self):
+            path = self.ok()
+            if path is None:
+                return
+            if path == "/":
+                return self.reply(200, (HERE / "ui.html").read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/state":
+                return self.reply(200, json.dumps(app.state(), default=str).encode())
+            if path == "/picture":
+                f = app.picture(unquote(parse_qs(urlsplit(self.path).query).get("p", [""])[0]))
+                if f:
+                    return self.reply(200, f.read_bytes(), TYPES[f.suffix.lower()])
+            self.reply(404, b"{}")
+
+        def do_POST(self):
+            path = self.ok()
+            if path is None:
+                return
+            fn = posts.get(path.removeprefix("/api/"))
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                if not fn:
+                    return self.reply(404, b"{}")
+                self.reply(200, json.dumps(fn(body) or {}, default=str).encode())
+            except Problem as e:
+                self.reply(400, json.dumps({"error": str(e)}).encode())
+            except Exception as e:
+                self.reply(500, json.dumps({"error": f"Steposaurus had a problem ({type(e).__name__}: {e})."}).encode())
+
+    return Handler
+
+
+def start(path: Path, pipeline_id: str | None = None, home: Path | None = None, apps=()) -> tuple:
+    """(server, app, url): started on a free port, not yet serving."""
+    home = home or default_home()
+    home.mkdir(parents=True, exist_ok=True)
+    app = App(Path(path), pipeline_id or "file:" + str(Path(path).resolve()), home, list(apps))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), None)  # type: ignore[arg-type]
+    server.daemon_threads = True
+    port = server.server_address[1]
+    server.RequestHandlerClass = handler(app, port)
+    return server, app, f"http://127.0.0.1:{port}/?t={app.token}"
+
+
+def serve(path: Path, pipeline_id: str | None = None, home: Path | None = None, apps=(), browser=True) -> int:
+    server, app, url = start(path, pipeline_id, home, apps)
+    print(f"\nThe pipeline is open in your browser. If it isn't, open this address:\n  {url}\n\n"
+          f"Keep this window open until you have finished. Ctrl+C closes it.", flush=True)
+    if browser and not os.environ.get("STEPOSAURUS_NO_BROWSER"):
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+
+    def closed(*_):
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):      # the window was closed
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), closed)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nClosed.")
+    finally:
+        app.close()
+    return 0

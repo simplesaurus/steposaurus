@@ -1,0 +1,82 @@
+contourpy==1.4.0
+    # via matplotlib
+cycler==0.12.1
+    # via matplotlib
+et-xmlfile==2.0.0
+    # via openpyxl
+exifread==3.5.1
+    # via steposaurus
+flexcache==0.3
+    # via pint
+flexparser==0.4
+    # via pint
+fonttools==4.69.1
+    # via matplotlib
+imageio==2.38.2
+    # via scikit-image
+kiwisolver==1.5.1
+    # via matplotlib
+lazy-loader==0.6
+    # via scikit-image
+matplotlib==3.11.2
+    # via steposaurus
+networkx==3.7
+    # via scikit-image
+numpy==2.5.5
+    # via
+    #   contourpy
+    #   imageio
+    #   matplotlib
+    #   pandas
+    #   rawpy
+    #   scikit-image
+    #   scipy
+    #   tifffile
+openpyxl==3.1.5
+    # via steposaurus
+packaging==26.4
+    # via
+    #   lazy-loader
+    #   matplotlib
+    #   scikit-image
+pandas==3.1.2
+    # via steposaurus
+pillow==13.0.0
+    # via
+    #   imageio
+    #   matplotlib
+    #   scikit-image
+    #   steposaurus
+pint==0.26.2
+    # via steposaurus
+platformdirs==4.16.0
+    # via pint
+pyparsing==3.3.4
+    # via matplotlib
+python-dateutil==4.0.0
+    # via
+    #   matplotlib
+    #   pandas
+pyyaml==6.0.5
+    # via steposaurus
+rawpy==0.28.0
+    # via steposaurus
+scikit-image==0.26.0
+    # via steposaurus
+scipy==1.18.1
+    # via
+    #   scikit-image
+    #   steposaurus
+tifffile==2026.12.12
+    # via
+    #   scikit-image
+    #   steposaurus
+typing-extensions==4.16.0
+    # via
+    #   flexcache
+    #   flexparser
+    #   pint
+tzdata==2026.6
+    # via
+    #   pandas
+    #   python-dateutil

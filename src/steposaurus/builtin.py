@@ -8,6 +8,7 @@ import pandas as pd
 import pint
 
 from .actions import ActionError, ActionSpec, Context, Item
+from .events import Events, leave_out, run_items
 from .run_errors import RunError
 from .table import Table
 from .units import Quantity, UnitError, quantity, unit, ureg
@@ -68,7 +69,8 @@ def settings_for(spec: ActionSpec, d: dict, t: Table, refs: dict) -> dict:
     return s
 
 
-def run_builtin(spec: ActionSpec, d: dict, t: Table, refs: dict, folder: Path, log, row_name):
+def run_builtin(spec: ActionSpec, d: dict, t: Table, refs: dict, folder: Path, log, row_name,
+                events=None, heading: str = ""):
     """(the table for the next step, or the named result; details for run.json)."""
     missing = spec.missing_packages()
     if missing:
@@ -81,24 +83,27 @@ def run_builtin(spec: ActionSpec, d: dict, t: Table, refs: dict, folder: Path, l
                             for k, v in s.items()}}
 
     if spec.shape == "each":
-        new: dict[str, dict] = {}
-        for n, idx in enumerate(rows, 1):
-            row = t.df.loc[idx]
-            name = row_name(row, n)
+        def one(idx, n, row, name):
             f = row.get("file")
             if not isinstance(f, str) or not f:
                 raise RunError(f"{spec.name} works on files, and {name} has none")
             log(f"  item {n}/{len(rows)}: {name}")
             item = Item(Path(f), row.to_dict(), folder / f"{n:03d}-{name}", n, log)
             try:
-                values = spec.run(item, s) or {}
+                return spec.run(item, s) or {}
             except ActionError as e:
                 raise RunError(f"{spec.name} on {name}: {e}") from None
+            except (OSError, ValueError, MemoryError) as e:   # a broken file, not a broken pipeline
+                raise RunError(f"{spec.name} on {name}: {type(e).__name__}: {e}") from None
+
+        done, left = run_items(rows, t, one, events or Events(), spec.name, row_name)
+        new: dict[str, dict] = {}
+        for idx, values in done.items():
             for k, v in values.items():
                 new.setdefault(k, {})[idx] = v
         out = t.copy()
-        set_columns(out, new, rows)
-        return out, details
+        set_columns(out, new, list(done))
+        return leave_out(out, left, heading), details
 
     each = [d["for-each"]] if isinstance(d.get("for-each"), str) else list(d.get("for-each") or [])
     order = [d["order-by"]] if isinstance(d.get("order-by"), str) else list(d.get("order-by") or [])

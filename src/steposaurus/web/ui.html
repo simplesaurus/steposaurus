@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steposaurus</title>
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 13px/1.4 "Segoe UI", system-ui, -apple-system, "Noto Sans", Arial, sans-serif; color: #1a1a1a; background: #f0f0f0; display: flex; flex-direction: column; }
+button, input, select { font: inherit; color: inherit; }
+a, .link { color: #0a58a8; }
+.link { border: 0; background: none; padding: 0; text-decoration: underline; cursor: pointer; text-align: left; }
+:focus-visible { outline: 2px solid #0a64ad; outline-offset: 1px; }
+.b { height: 26px; padding: 0 10px; background: #fdfdfd; border: 1px solid #adadad; border-radius: 2px; white-space: nowrap; }
+.b:hover:enabled { background: #e8f1fa; border-color: #0a64ad; }
+.b[aria-pressed=true] { background: #cfe3f6; border-color: #0a64ad; }
+.b:disabled { color: #767676; background: #f0f0f0; border-color: #cfcfcf; }
+.b.main { background: #0a64ad; border-color: #084f89; color: #fff; font-weight: 600; padding: 0 18px; }
+.b.main:hover:enabled { background: #08528e; }
+.b.main:disabled { background: #8aa9c4; border-color: #8aa9c4; color: #fff; }
+input[type=text], select { height: 24px; border: 1px solid #8a8a8a; border-radius: 0; background: #fff; padding: 0 5px; min-width: 0; }
+input[type=range] { width: 120px; accent-color: #0a64ad; }
+header { background: #fff; border-bottom: 1px solid #bdbdbd; padding: 6px 10px 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 24px; }
+h1 { margin: 0; padding-bottom: 6px; font-size: 14px; font-weight: 600; }
+h1 span, .p span { font-weight: 400; }
+.tabs { display: flex; margin-bottom: -1px; }
+.tabs button { padding: 5px 16px; border: 1px solid transparent; border-bottom: 0; background: none; }
+.tabs button[aria-current] { background: #f0f0f0; border-color: #bdbdbd; font-weight: 600; }
+.tabs button:disabled { color: #767676; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid #c9c9c9; min-height: 39px; }
+.bar i { width: 1px; height: 20px; background: #bdbdbd; margin: 0 4px; }
+.bar label { display: flex; align-items: center; gap: 6px; }
+#body { flex: 1; min-height: 0; display: flex; gap: 6px; padding: 6px; }
+#steps { flex: 0 0 220px; overflow: auto; }
+#screen { flex: 1; min-width: 0; display: flex; gap: 6px; }
+.box { background: #fff; border: 1px solid #bdbdbd; min-width: 0; }
+.col { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+.fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroll { overflow: auto; flex: 1; min-height: 0; }
+.p { margin: 0; padding: 5px 8px; font-size: 13px; font-weight: 600; background: #e6e6e6; border-bottom: 1px solid #c3c3c3; flex: none; overflow-wrap: anywhere; }
+.pad { padding: 8px; }
+.dim { color: #444; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; background: #fff; font-variant-numeric: tabular-nums; }
+th, td { padding: 3px 8px; border-right: 1px solid #e2e2e2; border-bottom: 1px solid #e2e2e2; text-align: left; font-weight: 400; white-space: nowrap; }
+thead th { background: #f5f5f5; border-bottom-color: #bdbdbd; border-right-color: #cfcfcf; position: sticky; top: 0; z-index: 1; }
+.wrap td, .wrap th { white-space: normal; overflow-wrap: anywhere; }
+.r { text-align: right; }
+tr.sel td { background: #cfe3f6; } tr.out td { background: #fff6dc; }
+tr.pick { cursor: pointer; }
+#steps ul { list-style: none; margin: 0; padding: 4px 0; }
+#steps li > div { display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-weight: 600; }
+#steps li > div svg { flex: none; }
+#steps ul ul { padding: 0 8px 4px 28px; color: #444; }
+.s-run, .s-ask { background: #cfe3f6; } .s-fail { background: #fbe3e1; }
+.form { padding: 10px; display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.form .row { display: flex; gap: 6px; } .form .row input { flex: 1; }
+.view { background: #000; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+.view svg { width: 100%; height: 100%; display: block; }
+.view p { color: #ddd; }
+progress { width: 100%; height: 14px; display: block; accent-color: #0a64ad; }
+.sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; padding: 6px; align-content: start; }
+.sheet button { padding: 3px; border: 1px solid #c9c9c9; background: #fff; text-align: left; font-size: 12px; min-width: 0; }
+.sheet button.out { background: #fff6dc; } .sheet button.out .im { opacity: .45; }
+.sheet button[aria-pressed=true] { background: #cfe3f6; border-color: #0a64ad; }
+.sheet .im { display: block; width: 100%; aspect-ratio: 4 / 3; background: #0d0d0d; }
+.sheet .cap { display: flex; justify-content: space-between; gap: 4px; padding: 2px 2px 0; }
+.sheet .cap span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+pre { margin: 0; padding: 8px; font: 12px/1.5 Consolas, "DejaVu Sans Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.alert .p { background: #b3261e; color: #fff; border-color: #b3261e; }
+.error { color: #a01c14; white-space: pre-wrap; }
+fieldset { border: 0; margin: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+fieldset label { display: flex; gap: 8px; } fieldset input { margin: 2px 0 0; }
+footer { display: flex; border-top: 1px solid #bdbdbd; padding: 3px 10px; color: #333; min-height: 25px; overflow: hidden; white-space: nowrap; }
+footer span { padding-right: 12px; margin-right: 12px; border-right: 1px solid #c3c3c3; }
+dialog { border: 1px solid #8a8a8a; padding: 0; width: min(720px, 94vw); background: #f0f0f0; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+.files { display: flex; gap: 6px; height: 340px; padding: 0 8px; }
+.files > div { overflow: auto; } .files button { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 3px 8px; }
+.files button:hover { background: #e8f1fa; } .files button[aria-pressed=true] { background: #cfe3f6; }
+.chart svg { width: 100%; height: auto; display: block; max-height: 420px; }
+@media (max-width: 1000px) { html, body { height: auto; } #body, #screen { flex-wrap: wrap; } #steps, #screen, #screen > * { flex: 1 1 100% !important; } .view { min-height: 300px; } .scroll { max-height: 420px; } }
+.pic { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 6px; align-content: start; }
+.thumbs figure { margin: 0; border: 1px solid #c9c9c9; background: #fff; padding: 3px; font-size: 12px; }
+.thumbs figure.out { background: #fff6dc; } .thumbs figure.out img { opacity: .45; }
+.thumbs figure[aria-current] { border-color: #0a64ad; background: #cfe3f6; }
+.thumbs img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #0d0d0d; cursor: pointer; }
+.thumbs figcaption { display: flex; justify-content: space-between; gap: 4px; padding: 2px 2px 0; }
+.thumbs figcaption span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.unit { color: #444; white-space: nowrap; }
+</style>
+</head>
+<body>
+<header><h1 id="title"></h1><nav class="tabs" id="tabs" aria-label="Stages"></nav></header>
+<div class="bar" id="bar" role="toolbar" aria-label="Tools"></div>
+<div id="body"><nav class="box" id="steps" aria-label="Steps"></nav><main id="screen"></main></div>
+<footer id="foot" role="status"></footer>
+<dialog id="dialog"></dialog>
+<script>
+"use strict";
+// The secret stays out of the address bar, and out of the browser's history.
+const TOKEN = new URLSearchParams(location.search).get("t") || sessionStorage.getItem("t") || "";
+sessionStorage.setItem("t", TOKEN);
+if (location.search) history.replaceState(null, "", location.pathname);
+const $ = id => document.getElementById(id);
+
+// Elements are built, never written as HTML, so a file name can't be markup.
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (["value", "checked", "disabled"].includes(k)) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+}
+const NS = "http://www.w3.org/2000/svg";
+function s(tag, props, ...kids) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(props || {})) e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+const put = (e, ...kids) => e.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
+const panel = (title, ...kids) => h("section", { class: "box" }, h("h2", { class: "p" }, title), ...kids);
+const btn = (text, onclick, more) => h("button", { type: "button", class: "b", onclick, ...more }, text);
+const rows = (pairs) => h("table", { class: "wrap" }, h("tbody", {}, pairs.map(([a, b]) => h("tr", {}, h("th", { scope: "row", style: "width: 34%" }, a), h("td", {}, b)))));
+function grid(heads, body, right = []) {
+  return h("table", {}, heads.length ? h("thead", {}, h("tr", {}, heads.map((x, i) => h("th", { scope: "col", class: right.includes(i) ? "r" : "" }, x)))) : null,
+    h("tbody", {}, body.map(r => h("tr", {}, r.map((c, i) => h("td", { class: right.includes(i) ? "r" : "" }, c === null || c === undefined ? "" : typeof c === "object" ? c : String(c)))))));
+}
+const words = k => (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ");
+const SUP = { "-": "\u207b", 0: "\u2070", 1: "\u00b9", 2: "\u00b2", 3: "\u00b3", 4: "\u2074", 5: "\u2075", 6: "\u2076", 7: "\u2077", 8: "\u2078", 9: "\u2079" };
+function sci(v) {   // 2.5×10⁶: how lab software writes big and small numbers
+  const [m, e] = v.toExponential(2).split("e"), mant = String(+m);
+  return (mant === "1" ? "" : mant + "\u00d7") + "10" + String(+e).split("").map(c => SUP[c]).join("");
+}
+const fmt = v => v === null || v === undefined ? "" : typeof v === "number" ? (v !== 0 && (Math.abs(v) >= 1e5 || Math.abs(v) < 1e-3) ? sci(v) : Number.isInteger(v) ? String(v) : String(+v.toPrecision(5))) : typeof v === "boolean" ? (v ? "yes" : "no") : String(v);
+const when = v => typeof v === "string" ? v.replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d).*$/, "$1 $2") : v;
+const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+const isPath = v => typeof v === "string" && /^([A-Za-z]:)?[\\/]/.test(v);
+const short = v => isPath(v) ? v.split(/[\\/]/).pop() : fmt(v);
+const pic = p => `/picture?p=${encodeURIComponent(p)}&t=${encodeURIComponent(TOKEN)}`;
+const RUNNING = ["running", "paused", "ask", "failed"];
+
+let S = null, gone = false;
+const U = { tab: null, sel: null, follow: true, bright: 100, zoom: 1, off: new Set(), values: null, out: null, operator: null, left: {}, log: false, table: 0, error: "", key: "", busy: false };
+
+async function api(name, body) {
+  const r = await fetch("/api/" + name, { method: body === undefined ? "GET" : "POST", headers: { "X-Token": TOKEN }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || "Steposaurus didn't understand that.");
+  return d;
+}
+async function act(name, body) {
+  U.error = "";
+  try { const d = await api(name, body || {}); await poll(); return d; }
+  catch (e) { U.error = e.message; draw(true); return null; }
+}
+
+async function poll() {
+  try {
+    const n = await api("state");
+    const back = gone; gone = false;
+    if (!S || n.rev !== S.rev || back) {
+      const was = S; S = n;
+      if (!U.values) { U.values = Object.fromEntries(S.inputs.map(i => [i.name, i.value])); U.out = S.out; U.operator = S.operator; if (S.screen === "setup") scan(); }
+      // A new stage of the run brings its own tab forward.
+      const st = S.run && S.run.state, old = was && was.run && was.run.state;
+      if (st !== old || (S.run && was && was.run && S.run.number !== was.run.number)) {
+        if (st === "running" && !RUNNING.includes(old)) { U.tab = "run"; U.follow = true; U.sel = null; U.left = {}; U.table = 0; }
+        if (st === "ask") { U.tab = "run"; U.left = {}; U.sel = null; }
+        if (st === "failed" || st === "error") U.tab = "run";
+        if (st === "done" || st === "stopped") U.tab = "results";
+      }
+      if (was && was.screen === "first" && S.screen === "setup") scan();
+      draw();
+    }
+  } catch (e) { if (!gone) { gone = true; draw(true); } }
+}
+async function scan() {
+  U.busy = true; U.error = ""; draw(true);
+  try { await api("scan", { values: U.values }); U.off = new Set(); } catch (e) { U.error = e.message; }
+  U.busy = false; await poll(); draw(true);
+}
+
+// -------------------------------------------------------------- frame
+const ICON = {
+  done: ["Done", () => s("path", { d: "M3 7.5l3 3 5.5-7", fill: "none", stroke: "#1d7a34", "stroke-width": 2 })],
+  run: ["Running", () => s("path", { d: "M4 2.5l7 4.5-7 4.5z", fill: "#0a64ad" })],
+  ask: ["Waiting for you", () => s("path", { d: "M4.5 2.5v9M9.5 2.5v9", fill: "none", stroke: "#8a5200", "stroke-width": 2.4 })],
+  fail: ["Failed", () => s("path", { d: "M3 3l8 8M11 3l-8 8", fill: "none", stroke: "#b3261e", "stroke-width": 2 })],
+  wait: ["Not started", () => s("circle", { cx: 7, cy: 7, r: 3.5, fill: "none", stroke: "#767676", "stroke-width": 1.3 })],
+};
+// Blocks under one heading are one step to the person running it.
+function grouped(steps) {
+  const out = [];
+  for (const x of steps) {
+    const last = out[out.length - 1];
+    if (last && last.name === x.name) {
+      last.lines = [...last.lines, ...x.lines];
+      const all = [...last.all, x.status];
+      last.all = all;
+      last.status = all.every(t => t === "done") ? "done" : all.some(t => t === "fail") ? "fail" : all.some(t => t === "ask") ? "ask" : all.some(t => t === "run") || (all.includes("done") && all.includes("wait")) ? "run" : "wait";
+    } else out.push({ ...x, all: [x.status] });
+  }
+  return out;
+}
+function view() {
+  if (S.screen === "first") return "first";
+  const st = S.run && S.run.state, tab = U.tab || "setup";
+  if (tab === "run") return st === "ask" ? "check" : st === "failed" ? "failed" : st === "error" ? "error" : "run";
+  return tab;
+}
+function draw(force) {
+  if (!S) { put($("screen"), h("p", { class: "pad" }, "Connecting...")); return; }
+  const P = S.pipeline, v = view(), tab = { first: "setup", check: "run", failed: "run", error: "run" }[v] || v;
+  const R = S.run;
+  document.title = (R && R.state === "running" && R.progress ? `${R.progress[0]}/${R.progress[1]} ` : R && ["ask", "failed", "error"].includes(R.state) ? "(!) " : "") + P.title;
+  put($("title"), P.title);
+  put($("tabs"), [["setup", "Setup", true], ["run", "Run", !!R], ["results", "Results", !!S.results]].map(([k, t, on]) =>
+    h("button", { type: "button", "aria-current": k === tab ? "page" : null, disabled: !on, onclick: () => { U.tab = k; U.error = ""; draw(true); } }, t)));
+  put($("steps"), h("h2", { class: "p" }, "Steps"), h("ul", {}, grouped(P.steps).map(x => h("li", {},
+    h("div", { class: "s-" + x.status, title: x.about }, s("svg", { width: 14, height: 14, viewBox: "0 0 14 14", role: "img", "aria-label": ICON[x.status][0] }, ICON[x.status][1]()), x.name),
+    h("ul", {}, x.lines.map(l => h("li", {}, l)))))));
+  const screen = SCREENS[v];
+  // A screen is built once, then only its changing parts are redrawn, so
+  // scrolling, typing and open menus survive the updates.
+  const key = v + (R ? R.number : "") + (v === "check" ? R.ask.question : "");
+  if (U.key !== key || ["first", "failed", "error"].includes(v)) { U.key = key; U.part = {}; put($("screen"), screen.build()); force = true; }
+  if (screen.update) screen.update(force);
+  const bar = [...screen.bar()];
+  if (U.error) bar.push(h("span", { class: "error", role: "alert" }, U.error));
+  const active = document.activeElement, at = active && $("bar").contains(active) ? [...$("bar").querySelectorAll("button,input")].indexOf(active) : -1;
+  if (!(active && active.type === "range" && $("bar").contains(active) && !force)) {
+    put($("bar"), bar);
+    if (at >= 0) [...$("bar").querySelectorAll("button,input")][at]?.focus();
+  }
+  put($("foot"), (gone ? ["Not connected. The window Steposaurus runs in was closed: run the copy line again."] : screen.foot()).filter(Boolean).map(t => h("span", {}, t)));
+}
+
+// --------------------------------------------------------- the picture
+// One viewer, for the pictures actions make (colonies circled, the gap shaded).
+function viewer() {
+  const box = h("div", { class: "view" });
+  let shown = "";
+  function show(path, empty) {
+    if (path === shown) return;
+    shown = path || "";
+    if (!path) { put(box, h("p", {}, empty || "No picture yet")); return; }
+    put(box, h("img", { class: "pic", src: pic(path), alt: short(path), style: `transform: scale(${U.zoom}); filter: brightness(${U.bright}%)` }));
+  }
+  return { box, show, again() { shown = "\u0000"; } };
+}
+const tools = () => [
+  btn("Fit", () => { U.zoom = 1; restyle(); draw(true); }, { "aria-pressed": String(U.zoom === 1) }),
+  btn("200%", () => { U.zoom = 2; restyle(); draw(true); }, { "aria-pressed": String(U.zoom === 2) }), h("i"),
+  h("label", {}, "Brightness", h("input", { type: "range", min: 50, max: 300, value: U.bright, oninput: e => { U.bright = +e.target.value; restyle(); } })),
+];
+const restyle = () => document.querySelectorAll(".view img").forEach(x => { x.style.filter = `brightness(${U.bright}%)`; x.style.transform = `scale(${U.zoom})`; });
+
+// What the run screen lists: the items chosen at setup, then any the steps made.
+function runItems() {
+  const R = S.run, names = S.items.filter(it => !U.offNames || !U.offNames.has(it.name)).map(it => it.name);
+  for (const n of Object.keys(R.done)) if (!names.includes(n)) names.push(n);
+  return names.map(n => ({ name: n, status: R.left[n] ? "Left out" : n === R.current && R.state === "running" ? "Running" : R.done[n] ? "Done" : "Waiting", left: R.left[n] }));
+}
+
+// ------------------------------------------------------------ screens
+const SCREENS = {
+  first: {
+    bar: () => [btn(S.installing ? "Installing..." : "Allow and continue", () => act("allow"), { class: "b main", disabled: !!S.installing }), h("i"),
+      h("span", {}, S.changed ? "This file has changed since you last allowed it. Check what it does before allowing it." : "First time on this computer. Check what this pipeline does before allowing it. To refuse, close this page.")],
+    build() {
+      const P = S.pipeline, inst = S.software.some(x => x.status !== "Installed");
+      return [h("div", { class: "col", style: "flex: 1; overflow: auto" },
+        (S.installing || S.error) && panel(S.error ? "Setting up failed" : "Setting up", h("div", { class: "pad" + (S.error ? " error" : "") }, S.error || S.installing, !S.error && h("progress", { "aria-label": "Installing" }))),
+        P.about && panel("About", h("div", { class: "pad", style: "white-space: pre-wrap" }, P.about)),
+        panel("What it does", h("div", { class: "wrap" }, grid(["Step", "What happens", "Comes from"], grouped(P.steps).map(x => [x.name, x.lines.join("; "), x.from])))),
+        panel("Software it needs", grid(["Name", "Version", "Source", "Status"], S.software.map(x => [x.name, x.version, x.source, x.status])),
+          inst && h("div", { class: "pad dim" }, "Installed in the .steposaurus folder in your home folder. No administrator rights needed. Other software on this computer is not changed.")),
+        panel("Access", h("div", { class: "wrap" }, grid(["Access", "Where", "When"], [["Read", "The files and folders you choose", "During the run"], ["Write", "The output folder you choose", "During the run"], ["Internet", inst ? "pypi.org" : "None", inst ? "Installing only" : ""], ["Send data", "None", ""]])))),
+      h("aside", { class: "col", style: "flex: 0 0 320px" },
+        panel("Pipeline", rows([["Steps", String(P.steps.length)], ["Custom code", P.steps.some(x => x.from === "App file") ? "App files" : "None"], ["Fingerprint", P.sha]])),
+        panel("File", h("div", { class: "pad", style: "overflow-wrap: anywhere" }, P.path)),
+        S.problems.length ? h("section", { class: "box alert" }, h("h2", { class: "p" }, "Problems"), h("div", { class: "pad error" }, S.problems.join("\n")))
+          : panel("Messages", h("div", { class: "pad" }, "You will be asked again if the file changes.")))];
+    },
+    foot: () => [S.installing ? "Installing" : "Nothing has been run"],
+  },
+
+  setup: {
+    bar() {
+      const busy = S.run && RUNNING.includes(S.run.state), need = S.inputs.some(i => !i.optional && !i.default && !U.values[i.name]);
+      return [S.inputs.filter(i => i.pick).map(i => btn(`Choose ${words(i.name).toLowerCase()}...`, () => browse(i), { title: cap(i.label) })), h("i"),
+        btn("Defaults", () => { for (const i of S.inputs) if (!i.pick) U.values[i.name] = i.default; U.key = ""; draw(true); scan(); }), h("i"),
+        btn("Run", () => act("run", { values: U.values, off: [...U.off], out: U.out, operator: U.operator }), { class: "b main", disabled: S.problems.length || need || busy || U.busy || !!S.scan_error }),
+        busy && h("span", {}, "A run is going on."), U.busy && h("span", {}, "Reading the files...")];
+    },
+    build() {
+      U.part = { items: h("div", { class: "scroll" }), head: h("div", { class: "pad", style: "border-bottom: 1px solid #d5d5d5" }), msgs: h("div", { class: "scroll wrap" }) };
+      const field = i => {
+        const id = "in-" + i.name, set = e => { U.values[i.name] = e.target.value; U.error = ""; };
+        let c;
+        if (i.choices.length || i.kind === "boolean") c = h("select", { id, onchange: e => { set(e); scan(); } }, (i.choices.length ? i.choices : ["yes", "no"]).map(x => h("option", {}, x)));
+        else c = h("input", { id, type: "text", oninput: set, onchange: () => scan(), placeholder: i.optional ? "optional" : i.default });
+        c.value = U.values[i.name] || "";
+        const row = i.pick ? h("div", { class: "row" }, c, btn("Browse...", () => browse(i))) : i.unit ? h("div", { class: "row", style: "align-items: center" }, c, h("span", { class: "unit" }, i.unit)) : c;
+        return [h("label", { for: id }, cap(i.label)), row];
+      };
+      return [h("div", { class: "box fill" }, h("h2", { class: "p" }, "Items"), U.part.head, U.part.items),
+        h("aside", { class: "col", style: "flex: 0 0 400px" },
+          panel("Inputs", h("div", { class: "form", style: "grid-template-columns: 150px minmax(0, 1fr)" }, S.inputs.map(field))),
+          panel("Output", h("div", { class: "form" }, h("label", { for: "out" }, "Folder"), h("div", { class: "row" }, h("input", { id: "out", type: "text", value: U.out, oninput: e => U.out = e.target.value }), btn("Browse...", () => browse(null))),
+            h("label", { for: "op" }, "Operator"), h("input", { id: "op", type: "text", value: U.operator, oninput: e => U.operator = e.target.value }))),
+          h("section", { class: "box fill" }, h("h2", { class: "p" }, "Messages"), U.part.msgs))];
+    },
+    update(force) {
+      const X = U.part;
+      put(X.head, S.inputs.filter(i => i.pick).map(i => h("div", { style: "overflow-wrap: anywhere" }, `${words(i.name)}: `, U.values[i.name] || h("span", { class: "dim" }, i.optional ? "none chosen (optional)" : "none chosen"))));
+      const msgs = [...S.problems.map(t => ["Problem", t]), ...(S.scan_error ? [["Problem", S.scan_error]] : []), ...S.notes.map(t => ["Note", t])];
+      put(X.msgs, msgs.length ? grid([], msgs.map(([k, t]) => [h("span", { class: k === "Note" ? "" : "error", style: "white-space: nowrap" }, k), t])) : h("p", { class: "pad dim" }, "No problems."));
+      if (!force && X.n === S.items.length && X.cols === S.columns.join()) return;
+      X.n = S.items.length; X.cols = S.columns.join();
+      if (!S.items.length) { put(X.items, h("p", { class: "pad dim" }, S.inputs.some(i => i.pick) ? "Choose the inputs to see the items here." : "This pipeline starts with no items.")); return; }
+      const cols = S.columns.filter(c => c !== "file_name").slice(0, 10);
+      put(X.items, h("table", {}, h("thead", {}, h("tr", {}, ["Use", "Item", ...cols.map(words)].map(t => h("th", { scope: "col" }, t)))),
+        h("tbody", {}, S.items.map(it => h("tr", { class: U.off.has(it.row) ? "out" : "" },
+          h("td", {}, h("input", { type: "checkbox", style: "display: block; margin: 0", checked: !U.off.has(it.row), "aria-label": "Use " + it.name, onchange: e => { e.target.checked ? U.off.delete(it.row) : U.off.add(it.row); U.offNames = new Set(S.items.filter(x => U.off.has(x.row)).map(x => x.name)); draw(true); } })),
+          h("td", {}, it.values.file_name || it.name), cols.map(c => h("td", {}, short(it.values[c]))))))));
+    },
+    foot: () => [U.busy ? "Reading files" : "Ready", S.items.length && `${S.items.length - U.off.size} of ${S.items.length} items selected`],
+  },
+
+  run: {
+    bar() {
+      const st = S.run.state, on = st === "running" || st === "paused";
+      return [btn(st === "paused" ? "Resume" : "Pause", () => act("control", { do: st === "paused" ? "resume" : "pause" }), { disabled: !on }),
+        btn("Stop", () => confirm("Stop this run? Its results will be marked incomplete.") && act("control", { do: "stop" }), { disabled: !on }), h("i"), tools()];
+    },
+    build() {
+      U.part = { v: viewer(), cap: h("h2", { class: "p" }), prog: h("div", { class: "pad", style: "border-top: 1px solid #bdbdbd" }), log: h("div", { class: "pad scroll", style: "line-height: 1.55" }), list: h("div", { class: "scroll" }), vh: h("h2", { class: "p" }), vals: h("div", { class: "scroll" }) };
+      const X = U.part;
+      return [h("div", { class: "box fill", style: "flex: 1" }, X.cap, X.v.box, X.prog, h("h2", { class: "p", style: "border-top: 1px solid #bdbdbd" }, "Log"), h("div", { style: "height: 130px; display: flex" }, X.log)),
+        h("aside", { class: "col", style: "flex: 0 0 380px" }, h("section", { class: "box fill" }, h("h2", { class: "p" }, "Items"), X.list), h("section", { class: "box fill" }, X.vh, X.vals))];
+    },
+    update(force) {
+      const X = U.part, R = S.run;
+      if (U.follow && R.latest) U.sel = R.latest;
+      const sel = U.sel, pics = sel ? R.pictures[sel] || [] : [];
+      put(X.cap, sel || "", sel && R.left[sel] ? h("span", {}, ` left out: ${R.left[sel]}`) : "");
+      X.v.show(pics[pics.length - 1], sel ? "No picture for this item" : "Pictures appear here as items are done");
+      const p = R.progress, step = S.pipeline.steps[R.step];
+      put(X.prog, h("div", { style: "display: flex; justify-content: space-between; margin-bottom: 4px" }, h("span", {}, { stopped: "Stopped", done: "Finished", paused: "Paused: " + step.name }[R.state] || step.name), h("span", {}, p ? `${p[0]} of ${p[1]} items` : "")),
+        R.state === "done" ? h("progress", { value: 1, max: 1 }) : p ? h("progress", { max: p[1], "aria-label": "Progress of this step", value: p[0] }) : h("progress", { "aria-label": "Working" }));
+      const end = X.log.scrollTop + X.log.clientHeight > X.log.scrollHeight - 30;
+      put(X.log, S.log.filter(l => l[1]).slice(-400).map(l => h("div", {}, l[0] + " " + l[1])));
+      if (end) X.log.scrollTop = X.log.scrollHeight;
+      const list = runItems(), top = X.list.scrollTop;
+      put(X.list, h("table", {}, h("thead", {}, h("tr", {}, ["Item", "Status"].map(t => h("th", { scope: "col" }, t)))),
+        h("tbody", {}, list.map(it => h("tr", { class: "pick " + (it.name === sel ? "sel" : it.left ? "out" : ""), onclick: () => { U.sel = it.name; U.follow = false; draw(); } },
+          h("td", {}, h("button", { type: "button", class: "link", style: "color: inherit; text-decoration: none" }, it.name)), h("td", { title: it.left || "" }, it.status))))));
+      X.list.scrollTop = top;
+      const vals = sel && R.done[sel];
+      put(X.vh, "Values", sel ? h("span", {}, ": " + sel) : "");
+      put(X.vals, vals ? rows(Object.entries(vals).filter(([k]) => k !== "file").map(([k, v]) => [words(k), short(v)])) : h("p", { class: "pad dim" }, sel ? "Not done yet." : "Choose an item."));
+    },
+    foot: () => { const R = S.run; return [{ running: "Running", paused: "Paused", stopped: "Stopped. Results are marked incomplete", done: "Finished" }[R.state] + (R.state === "running" ? ": " + S.pipeline.steps[R.step].name : ""), R.progress && `${R.progress[0]} of ${R.progress[1]} items`, R.out]; },
+  },
+
+  check: {
+    bar: () => [h("strong", {}, S.run.ask.question), btn("Yes, continue", () => act("control", { do: "yes", left: U.left }), { class: "b main" }),
+      btn("No, stop the run", async () => { if (confirm("Stop this run? Its results will be marked incomplete.")) await act("control", { do: "stop" }); }), h("i"), tools()],
+    build() {
+      const A = S.run.ask, show = A.show, items = A.items.filter(it => it.pictures.length);
+      U.part = { v: viewer(), cap: h("h2", { class: "p" }), why: h("div", { class: "pad", style: "display: flex; flex-wrap: wrap; align-items: center; gap: 8px" }), sheet: h("div", { class: "thumbs scroll" }) };
+      const X = U.part;
+      if (U.sel === null) U.sel = show && show.pictures.length ? "show" : items.length ? items[0].row : null;
+      const shown = show && h("section", { class: "box fill", style: "flex: 1" }, h("h2", { class: "p" }, words(show.name)),
+        h("div", { class: "scroll" }, show.rows.length ? grid(show.columns.filter(c => !show.rows.some(r => isPath(r[c]))).map(c => words(c) + (show.units && show.units[c] ? ` (${show.units[c]})` : "")),
+          show.rows.map(r => show.columns.filter(c => !show.rows.some(x => isPath(x[c]))).map(c => fmt(r[c])))) : h("p", { class: "pad dim" }, "Nothing to show.")));
+      return [h("div", { class: "col", style: "flex: 1 1 55%" },
+          items.length ? h("section", { class: "box fill", style: "flex: 2" }, h("h2", { class: "p" }, "Items: click one to look closer, or to leave it out"), X.sheet) : null, shown),
+        h("aside", { class: "col", style: "flex: 1 1 45%" }, h("section", { class: "box fill" }, X.cap, X.v.box, X.why))];
+    },
+    update(force) {
+      const X = U.part, A = S.run.ask, items = A.items.filter(it => it.pictures.length), sel = U.sel;
+      const top = X.sheet.scrollTop;
+      put(X.sheet, items.map(it => h("figure", { class: it.row in U.left ? "out" : "", "aria-current": it.row === sel ? "true" : null },
+        h("img", { src: pic(it.pictures[it.pictures.length - 1]), alt: it.name, onclick: () => { U.sel = it.row; draw(true); } }),
+        h("figcaption", {}, h("span", {}, it.name), h("span", {}, it.row in U.left ? "Left out" : "")))));
+      X.sheet.scrollTop = top;
+      if (sel === "show") { put(X.cap, words(A.show.name)); X.v.show(A.show.pictures[0]); put(X.why); return; }
+      const it = items.find(x => x.row === sel);
+      put(X.cap, it ? it.name : "");
+      X.v.show(it && it.pictures[it.pictures.length - 1], "Nothing to show");
+      if (!it) { put(X.why); return; }
+      if (force || X.at !== sel) {
+        X.at = sel;
+        const out = sel in U.left;
+        put(X.why, btn("Use this item", () => { delete U.left[sel]; draw(true); }, { "aria-pressed": String(!out) }), btn("Leave out", () => { U.left[sel] = U.left[sel] || ""; draw(true); $("why")?.focus(); }, { "aria-pressed": String(out) }),
+          out && h("label", { style: "display: flex; align-items: center; gap: 6px; flex: 1 1 200px" }, "Reason", h("input", { id: "why", type: "text", style: "flex: 1", value: U.left[sel], oninput: e => U.left[sel] = e.target.value })));
+      }
+    },
+    foot: () => { const n = Object.keys(U.left).length; return ["Waiting for you", n && `${n} item(s) to leave out`]; },
+  },
+
+  failed: {
+    bar: () => [btn("Try again", () => act("control", { do: "retry" }), { class: "b main" }), btn(`Leave out ${S.run.failed.item}`, () => act("control", { do: "leave" })),
+      btn("End run here", () => act("control", { do: "stop" })), h("i"), btn("Open results folder", () => act("open"))],
+    build() {
+      const F = S.run.failed, st = S.pipeline.steps[S.run.step], p = S.run.progress;
+      return [h("div", { class: "col", style: "flex: 1" },
+        h("section", { class: "box alert", role: "alert" }, h("h2", { class: "p" }, `${st.name}: ${F.item} failed${p ? ` (item ${p[0] + 1} of ${p[1]})` : ""}`), h("div", { class: "pad" }, h("pre", { style: "padding: 0" }, F.text))),
+        panel("What next", h("div", { class: "pad" }, h("p", { style: "margin-top: 0" }, h("strong", {}, "Try again"), " once the cause is fixed (a file that was still copying, a full disk)."),
+          h("p", {}, h("strong", {}, `Leave out ${F.item}`), " to carry on without it. It is listed in the results with this message as the reason."),
+          h("p", { style: "margin-bottom: 0" }, h("strong", {}, "End run here"), " to stop. The results so far are kept, marked incomplete."))),
+        h("section", { class: "box fill" }, h("h2", { class: "p" }, "Log"), h("div", { class: "scroll" }, h("pre", {}, S.log.map(l => `${l[0]}  ${l[1] || l[2]}`).join("\n"))))),
+      h("aside", { class: "col", style: "flex: 0 0 320px" }, panel("State of this run", rows([["Step", st.name], ["Done", p ? `${p[0]} of ${p[1]} items` : ""], ["Left out", String(Object.keys(S.run.left).length)], ["Folder", S.run.out]])))];
+    },
+    foot: () => ["Waiting for you: " + S.pipeline.steps[S.run.step].name],
+  },
+
+  error: {
+    bar: () => [btn("Back to setup", () => { U.tab = "setup"; draw(true); }), btn("Full details", () => { U.log = !U.log; draw(true); }, { "aria-pressed": String(U.log) }), btn("Open results folder", () => act("open"))],
+    build() {
+      const E = S.run.error, st = S.pipeline.steps[S.run.step];
+      return [h("div", { class: "col", style: "flex: 1" },
+        h("section", { class: "box alert", role: "alert" }, h("h2", { class: "p" }, `The run stopped at ${st ? st.name : "the start"}`), h("div", { class: "pad" }, h("pre", { style: "padding: 0; font-size: 13px" }, E.text))),
+        U.log && E.detail && panel("Details, for whoever looks after Steposaurus", h("pre", {}, E.detail)),
+        h("section", { class: "box fill" }, h("h2", { class: "p" }, "Log"), h("div", { class: "scroll" }, h("pre", {}, S.log.filter(l => U.log || l[1]).map(l => `${l[0]}  ${l[1] || l[2]}`).join("\n")))))];
+    },
+    foot: () => ["Stopped", S.run.out],
+  },
+
+  results: {
+    bar: () => [btn("Open results folder", () => act("open")), btn("Copy table", copy), h("i"), btn("Print...", () => print())],
+    build() {
+      U.part = { list: h("ul", { style: "list-style: none; margin: 0; padding: 4px 0" }), head: h("h2", { class: "p" }), table: h("div", { class: "scroll" }) };
+      const R = S.results, X = U.part;
+      return [h("div", { class: "box fill", style: "flex: 1 1 50%" }, X.head, X.table),
+        h("div", { class: "col", style: "flex: 1 1 45%; overflow: auto" },
+          R.charts.map(c => panel(c.spec.title || chartTitle(c.spec), h("div", { class: "chart pad" }, chart(c.spec)))),
+          R.pictures.length ? panel("Pictures", h("div", { class: "thumbs" }, R.pictures.map(p => h("figure", {}, h("img", { src: pic(p.path), alt: p.name, onclick: () => window.open(pic(p.path)) }), h("figcaption", {}, h("span", {}, p.name)))))) : null,
+          panel("Run information", rows([...R.info.map(([k, v]) => [k, when(v)]), ["Status", R.status]])),
+          panel("Files", X.list))];
+    },
+    update(force) {
+      const R = S.results, X = U.part;
+      if (!force) return;
+      const t = R.tables[U.table];
+      put(X.list, R.files.map(f => { const k = R.tables.findIndex(x => x.name === f); return h("li", { style: "padding: 2px 8px" }, k >= 0 ? h("button", { type: "button", class: "link", onclick: () => { U.table = k; draw(true); } }, f) : f); }));
+      put(X.head, t ? t.name : "Tables", t && h("span", {}, ` ${t.total} ${t.total === 1 ? "row" : "rows"}${t.total > t.rows.length ? `, first ${t.rows.length} shown` : ""}`));
+      put(X.table, t ? grid(t.heads, t.rows.map(r => r.map(short)), t.heads.map((_, i) => i).filter(i => t.rows.some(r => typeof r[i] === "number"))) : h("p", { class: "pad" }, "This run saved no tables."));
+    },
+    foot: () => [S.results.status, S.run && S.run.took && `Run time ${Math.round(S.run.took)} s`, S.results.folder],
+  },
+};
+
+// ------------------------------------------- charts from Vega-Lite files
+// The run writes each chart as Vega-Lite; this draws the kinds pipelines
+// use (bars, lines, points) as SVG, with no script from outside the page.
+function chart(spec) {
+  const data = (spec.data && spec.data.values) || [], enc = spec.encoding || {}, mark = typeof spec.mark === "string" ? spec.mark : (spec.mark || {}).type || "point";
+  const x = enc.x, y = enc.y, c = enc.color;
+  if (!x || !y || !data.length) return h("p", { class: "dim" }, "Nothing to chart.");
+  const W = 520, H = 300, L = 64, B = 46, T = 10, Rt = c ? 120 : 14, w = W - L - Rt, hh = H - T - B;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": spec.title || `${y.title} by ${x.title}`, style: "font: 11px system-ui, sans-serif" });
+  const ys = data.map(d => +d[y.field]).filter(Number.isFinite);
+  const [y0, y1, yt] = nice(Math.min(0, ...ys), Math.max(...ys));
+  const Y = v => T + hh - (v - y0) / (y1 - y0 || 1) * hh;
+  const groups = c ? [...new Set(data.map(d => fmt(d[c.field])))] : [""];
+  const colour = g => ["#0a64ad", "#c05621", "#2f855a", "#805ad5", "#b83280", "#2c7a7b", "#975a16", "#4a5568"][groups.indexOf(g) % 8];
+  for (const v of yt) svg.append(s("line", { x1: L, x2: L + w, y1: Y(v), y2: Y(v), stroke: "#e2e2e2" }), s("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end", fill: "#333" }, fmt(v)));
+  let X;
+  if (x.type === "quantitative" && mark !== "bar") {
+    const xs = data.map(d => +d[x.field]).filter(Number.isFinite), [x0, x1, xt] = nice(Math.min(...xs), Math.max(...xs));
+    X = v => L + (v - x0) / (x1 - x0 || 1) * w;
+    for (const v of xt) svg.append(s("text", { x: X(v), y: T + hh + 16, "text-anchor": "middle", fill: "#333" }, fmt(v)));
+    for (const g of groups) {
+      const pts = data.filter(d => !c || fmt(d[c.field]) === g).map(d => [+d[x.field], +d[y.field]]).filter(p => p.every(Number.isFinite)).sort((a, b) => a[0] - b[0]);
+      if (mark === "line") svg.append(s("polyline", { points: pts.map(p => `${X(p[0])},${Y(p[1])}`).join(" "), fill: "none", stroke: colour(g), "stroke-width": 2 }));
+      for (const p of pts) svg.append(s("circle", { cx: X(p[0]), cy: Y(p[1]), r: mark === "line" ? 2.5 : 3.5, fill: colour(g) }, s("title", {}, `${g ? g + ": " : ""}${fmt(p[0])}, ${fmt(p[1])}`)));
+    }
+  } else {
+    const cats = [...new Set(data.map(d => fmt(d[x.field])))], band = w / cats.length, bw = band * 0.7 / groups.length;
+    cats.forEach((k, i) => {
+      svg.append(s("text", { x: L + band * (i + 0.5), y: T + hh + 16, "text-anchor": "middle", fill: "#333" }, k));
+      groups.forEach((g, j) => {
+        const d = data.find(r => fmt(r[x.field]) === k && (!c || fmt(r[c.field]) === g));
+        if (!d || !Number.isFinite(+d[y.field])) return;
+        const v = +d[y.field], bx = L + band * i + band * 0.15 + j * bw;
+        if (mark === "bar") svg.append(s("rect", { x: bx, y: Math.min(Y(v), Y(0)), width: bw - 1, height: Math.abs(Y(0) - Y(v)), fill: colour(g) }, s("title", {}, `${k}${g ? ", " + g : ""}: ${fmt(v)}`)));
+        else svg.append(s("circle", { cx: bx + bw / 2, cy: Y(v), r: 3.5, fill: colour(g) }, s("title", {}, `${k}: ${fmt(v)}`)));
+      });
+    });
+  }
+  svg.append(s("line", { x1: L, x2: L + w, y1: Y(y0), y2: Y(y0), stroke: "#555" }), s("line", { x1: L, x2: L, y1: T, y2: T + hh, stroke: "#555" }),
+    s("text", { x: L + w / 2, y: H - 8, "text-anchor": "middle", fill: "#111" }, x.title || x.field),
+    s("text", { transform: `translate(14 ${T + hh / 2}) rotate(-90)`, "text-anchor": "middle", fill: "#111" }, y.title || y.field));
+  if (c) groups.forEach((g, i) => svg.append(s("rect", { x: L + w + 14, y: T + i * 16, width: 10, height: 10, fill: colour(g) }), s("text", { x: L + w + 28, y: T + i * 16 + 9, fill: "#333" }, g)));
+  return svg;
+}
+function chartTitle(spec) {
+  const e = spec.encoding || {}, t = x => (x && (x.title || x.field)) || "";
+  return cap(`${t(e.y)} by ${t(e.x)}${e.color ? " and " + t(e.color) : ""}`);
+}
+function nice(lo, hi) {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1, [0, 1]];
+  if (lo === hi) { hi = lo + 1; }
+  const step0 = (hi - lo) / 5, p = 10 ** Math.floor(Math.log10(step0)), step = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= step0);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, ticks = [];
+  for (let v = a; v <= b + step / 2; v += step) ticks.push(+v.toPrecision(12));
+  return [a, b, ticks];
+}
+async function copy() {
+  const t = S.results.tables[U.table];
+  if (t) await navigator.clipboard.writeText([t.heads, ...t.rows.map(r => r.map(v => v === null ? "" : v))].map(r => r.join("\t")).join("\n"));
+}
+
+// --------------------------------------------- choosing a folder or file
+async function browse(input) {
+  const d = $("dialog"), file = input && input.pick === "file";
+  let at = null, chosen = "";
+  const start = input ? U.values[input.name] : U.out;
+  const go = async path => {
+    try { at = await api("browse", { path, formats: file ? input.formats : input ? input.formats : [] }); chosen = ""; show(); }
+    catch (e) { put(d, h("p", { class: "pad error" }, e.message), h("div", { class: "pad" }, btn("Close", () => d.close()))); }
+  };
+  const join = n => at.path.endsWith(at.sep) ? at.path + n : at.path + at.sep + n;
+  const pick = path => { d.close(); if (input) { U.values[input.name] = path; U.key = ""; scan(); } else { U.out = path; U.key = ""; draw(true); } };
+  const show = () => {
+    const box = h("input", { type: "text", "aria-label": "Folder", value: at.path, style: "flex: 1", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); go(box.value); } } });
+    put(d, h("h2", { class: "p" }, input ? `Choose ${words(input.name).toLowerCase()}: ${input.label}` : "Choose the output folder"),
+      h("div", { class: "pad", style: "display: flex; gap: 6px" }, btn("Up", () => go(at.up)), box, btn("Go", () => go(box.value))),
+      h("div", { class: "files" }, h("div", { class: "box", style: "flex: 0 0 150px" }, at.places.map(p => h("button", { type: "button", onclick: () => go(p.path) }, p.name))),
+        h("div", { class: "box", style: "flex: 1" }, at.dirs.map(n => h("button", { type: "button", onclick: () => go(join(n)) }, n + at.sep)),
+          input && at.files.map(n => file ? h("button", { type: "button", "aria-pressed": String(n === chosen), onclick: () => { chosen = n; show(); }, ondblclick: () => pick(join(n)) }, n) : h("div", { class: "dim", style: "padding: 3px 8px" }, n)))),
+      h("div", { class: "pad", style: "display: flex; align-items: center; gap: 6px" }, h("span", { style: "flex: 1" }, file ? (chosen || `Choose a ${(input.formats.length ? input.formats : ["any"]).map(f => "." + f).join(" or ")} file`) : input ? `${at.count} files in this folder` : ""),
+        btn(file ? "Choose" : "Use this folder", () => pick(file ? join(chosen) : at.path), { class: "b main", disabled: file ? !chosen : input ? !at.count : false }),
+        file && input.optional && U.values[input.name] && btn("Use none", () => pick("")), btn("Cancel", () => d.close())));
+  };
+  await go(start && file ? start.replace(/[\\/][^\\/]*$/, "") : start);
+  d.showModal();
+}
+
+poll();
+setInterval(poll, 500);
+</script>
+</body>
+</html>

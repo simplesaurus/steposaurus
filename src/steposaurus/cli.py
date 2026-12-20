@@ -26,12 +26,22 @@ def main(argv: list[str] | None = None) -> int:
                    help="an apps/ folder whose actions steps may use (repeatable)")
     r.add_argument("--out", metavar="FOLDER", help="where results folders go (default: results/ beside the file)")
     r.add_argument("--yes", action="store_true", help="answer yes to every ask: step")
+    o = sub.add_parser("open", help="open a pipeline in the browser page, to run it there")
+    o.add_argument("file")
+    o.add_argument("--apps", action="append", default=[], metavar="FOLDER", help="an apps/ folder (repeatable)")
+    o.add_argument("--id", help="the pipeline's id, from its copy line (remembers what was allowed and chosen)")
+    o.add_argument("--no-browser", action="store_true", help="print the address instead of opening a browser")
     ls = sub.add_parser("actions", help="list the actions steps can use, with their settings")
     ls.add_argument("--apps", action="append", default=[], metavar="FOLDER", help="an apps/ folder (repeatable)")
     a = ap.parse_args(argv)
     from .actions import load_pack
     for folder in getattr(a, "apps", []):
         load_pack(folder)
+    if a.command == "open":
+        from pathlib import Path
+
+        from .web.server import serve
+        return serve(Path(a.file), a.id, apps=a.apps, browser=not a.no_browser)
     if a.command == "actions":
         return _list_actions(a)
     if a.command == "run":

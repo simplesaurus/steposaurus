@@ -39,6 +39,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Unit tests (with the locked packages, all optional groups)
         run: uv run --locked --all-extras --python 3.12 python -m unittest discover -v tests
+      - name: The pinned versions installs use match uv.lock
+        run: |
+          uv export -q --locked --all-extras --no-hashes --no-emit-project --no-header --format requirements.txt -o /tmp/constraints.txt
+          diff /tmp/constraints.txt src/steposaurus/constraints.txt || { echo "Run the uv export line in README.md to update src/steposaurus/constraints.txt"; exit 1; }
       - name: The five test pipelines pass the check, against every action
         run: uv run --locked --python 3.12 steposaurus check tests/pipelines/*.md --apps apps
       - name: The sequencing pipeline runs with the real fastp

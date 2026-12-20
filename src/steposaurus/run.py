@@ -30,7 +30,8 @@ import pint
 from . import __version__, install
 from .actions import built_in
 from .apps import App, catalogue
-from .builtin import run_builtin
+from .builtin import run_builtin, set_columns
+from .events import AskOnly, Events, leave_out, run_items
 from .check import SHARED_KEYS, check
 from .cwl import CWLError, collect_outputs, command_line
 from .inputs import Inputs, resolve
@@ -53,7 +54,13 @@ class RunResult:
 
 def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path | None = None,
                  ask: Callable[[str, object], bool] | None = None,
-                 launcher: Callable = install.launcher, log: Callable[[str], None] = lambda s: None) -> RunResult:
+                 launcher: Callable = install.launcher, log: Callable[[str], None] = lambda s: None,
+                 events: Events | None = None, skip_rows: dict | None = None,
+                 folder: Path | None = None) -> RunResult:
+    """Run p. events: who's watching (the page); skip_rows: {row: reason} to
+    leave out of the starting table (unticked on the page); folder: the
+    results folder to use, instead of a new one under out_root."""
+    events = events or (AskOnly(ask) if ask else Events())
     builtins = built_in()
     errors = [x for x in check(p, catalogue(apps)) if x.severity == "error"]
     if errors:
@@ -62,15 +69,10 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
     for n in inputs.notes:
         log(f"Note: {n}")
 
-    base = p.path.parent if p.path else Path.cwd()
-    stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    folder = Path(out_root or base / "results") / stamp
-    n = 1
-    while folder.exists():
-        n += 1
-        folder = Path(out_root or base / "results") / f"{stamp}_{n}"
+    if folder is None:
+        folder = new_folder(Path(out_root or (p.path.parent if p.path else Path.cwd()) / "results"))
     work = folder / "work"
-    work.mkdir(parents=True)
+    work.mkdir(parents=True, exist_ok=True)
 
     record = {
         "steposaurus": __version__, "pipeline": p.title, "file": str(p.path) if p.path else None,
@@ -87,14 +89,19 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
 
     refs = {k: v for k, v in inputs.values.items() if not isinstance(v, Path)}
     current = inputs.main or Table(pd.DataFrame())
+    if skip_rows:
+        current = leave_out(current, {k: v for k, v in skip_rows.items() if k in current.df.index}, "Setup")
     named: dict[str, Table] = {}
     history: list[Table] = [current]
+    i, b = 1, p.steps[0] if p.steps else None
     try:
         for i, b in enumerate(p.steps, 1):
             d = b.data
             kind = next(k for k in ("action", "calculate", "summarise", "keep-only", "skip", "flag", "ask") if k in d)
             step = {"heading": b.heading, "line": b.line, "kind": kind, "rows_in": len(current.df)}
             log(f"Step {i}/{len(p.steps)}: {b.heading}" + (f" ({d['action']})" if kind == "action" else ""))
+            events.check()
+            events.step(i - 1, "run")
             t0 = time.monotonic()
             if "in" in d:
                 current = named[str(d["in"])[1:]].copy()
@@ -115,15 +122,21 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
                 current = filter_rows(current, kind, d[kind], str(d["reason"]), refs, step=b.heading, where=where)
                 step["left_out"] = len(current.left_out) - before
             elif kind == "ask":
-                if ask is not None and not ask(str(d["ask"]), d.get("show")):
+                events.step(i - 1, "ask")
+                answer = events.ask(str(d["ask"]), _show(d.get("show"), named, history), _items(current))
+                go, left = (answer.get("go", True), answer.get("left") or {}) if isinstance(answer, dict) else (bool(answer), {})
+                if not go:
                     raise Stopped(f"stopped at “{b.heading}”: the answer to “{d['ask']}” was no")
+                reasons = {_index(current, k): str(v).strip() for k, v in left.items() if str(v).strip()}
+                current = leave_out(current, {k: v for k, v in reasons.items() if k is not None}, b.heading)
+                step["answer"] = "yes" + (f", leaving out {len(reasons)}" if reasons else "")
             elif kind == "action":
                 name, step_dir = d["action"], work / f"{i:02d}-{d['action']}"
                 if name in apps:
-                    current, details = _run_action(apps[name], d, current, refs, step_dir, launcher, log)
+                    current, details = _run_action(apps[name], d, current, refs, step_dir, launcher, log, events, b.heading)
                 else:
                     spec = builtins[name]
-                    made, details = run_builtin(spec, d, current, refs, step_dir, log, _row_name)
+                    made, details = run_builtin(spec, d, current, refs, step_dir, log, _row_name, events, b.heading)
                     if spec.shape == "result":
                         named[d["as"]] = made
                         refs[d["as"]] = _as_ref(made)
@@ -135,11 +148,13 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
             if isinstance(d.get("as"), str) and d["as"] not in named:
                 named[d["as"]] = current.copy()
                 refs[d["as"]] = _as_ref(current)
+            events.step(i - 1, "done")
             step["rows_out"] = len(current.df)
             step["seconds"] = round(time.monotonic() - t0, 2)
             record["steps"].append(step)
     except Exception as e:
         record["stopped"] = str(e)
+        events.step(i - 1, "wait" if isinstance(e, Stopped) else "fail")
         _finish(folder, record, current, named, p, log, failed=True, history=history)
         if isinstance(e, RunError):
             raise
@@ -148,9 +163,74 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
     return RunResult(folder, current, named, record, inputs.notes)
 
 
+def new_folder(root: Path) -> Path:
+    """results/<date>_<time>, numbered if two runs start in the same second."""
+    stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    folder, n = root / stamp, 1
+    while folder.exists():
+        n += 1
+        folder = root / f"{stamp}_{n}"
+    return folder
+
+
+PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+
+
+def pictures_of(values: dict) -> list[str]:
+    """Files among an item's values that a browser can show."""
+    out = []
+    for k, v in values.items():
+        if isinstance(v, (str, Path)) and str(v).lower().endswith(PICTURES) and Path(v).is_file():
+            out.append(str(v))
+    return out
+
+
+def plain(v):
+    if isinstance(v, float) and v != v:
+        return None
+    if hasattr(v, "item"):
+        v = v.item()
+    if isinstance(v, (dt.datetime, dt.date)):
+        return v.isoformat(sep=" ") if isinstance(v, dt.datetime) else v.isoformat()
+    if isinstance(v, Path):
+        return str(v)
+    return v
+
+
+def _items(t: Table, limit: int = 2000) -> list[dict]:
+    out = []
+    for n, (idx, row) in enumerate(t.df.head(limit).iterrows(), 1):
+        values = {k: plain(v) for k, v in row.items()}
+        out.append({"row": str(idx), "name": _row_name(row, n), "values": values, "pictures": pictures_of(values)})
+    return out
+
+
+def _index(t: Table, key):
+    for idx in t.df.index:
+        if str(idx) == str(key):
+            return idx
+    return None
+
+
+def _show(name, named: dict, history: list) -> dict | None:
+    """What an ask: step's show: names: a result's rows and pictures."""
+    if not name:
+        return None
+    key = str(name).lstrip("$")
+    t = named.get(key) or latest_with(history, key)
+    if t is None:
+        return {"name": key, "columns": [], "rows": [], "pictures": []}
+    rows = [{k: plain(v) for k, v in r.items()} for r in t.df.head(200).to_dict("records")]
+    units = {c: show(u) for c, u in t.units.items()}
+    return {"name": key, "columns": list(t.df.columns), "units": units, "rows": rows,
+            "pictures": [p for r in rows for p in pictures_of(r)]}
+
+
 # --- actions ---------------------------------------------------------------
 
-def _run_action(app: App, d: dict, t: Table, refs: dict, step_dir: Path, launcher, log):
+def _run_action(app: App, d: dict, t: Table, refs: dict, step_dir: Path, launcher, log,
+                events: Events | None = None, heading: str = ""):
+    events = events or Events()
     tool = app.tool
     settings = {k: v for k, v in d.items() if k not in SHARED_KEYS | {"action"}}
     specs = app.settings
@@ -166,16 +246,15 @@ def _run_action(app: App, d: dict, t: Table, refs: dict, step_dir: Path, launche
     columns_from_json = tool.get("stego:columns") or {}
     output_ids = list((tool.get("outputs") or {}).keys()) if isinstance(tool.get("outputs"), dict) else \
         [o["id"] for o in tool.get("outputs") or []]
-    new_values: dict[str, dict] = {c: {} for c in [*output_ids, *columns_from_json]}
-    for n, idx in enumerate(rows, 1):
-        row = t.df.loc[idx]
+
+    def one(idx, n, row, name):
         job = dict(job_settings)
         for k in file_inputs:
             path = row.get(k, row.get("file"))
             if path is None or (isinstance(path, float) and pd.isna(path)):
-                raise RunError(f"{d['action']}: item {n} has no file for {k}")
+                raise RunError(f"{d['action']}: {name} has no file for {k}")
             job[k] = {"class": "File", "path": str(path)}
-        outdir = step_dir / f"{n:03d}-{_row_name(row, n)}"
+        outdir = step_dir / f"{n:03d}-{name}"
         outdir.mkdir(parents=True, exist_ok=True)
         try:
             cmd = command_line(tool, job, str(outdir), tempfile.gettempdir(), Path("/"))
@@ -188,29 +267,27 @@ def _run_action(app: App, d: dict, t: Table, refs: dict, step_dir: Path, launche
             cmd = [str(exe[0])] + cmd[1:]
         full = how.prefix + cmd
         commands.append(full)
-        log(f"  item {n}/{len(rows)}: {_row_name(row, n)}")
+        log(f"  item {n}/{len(rows)}: {name}")
         r = install.run(full, outdir)
         (outdir / "log.txt").write_text((r.stdout or "") + (r.stderr or ""), encoding="utf-8")
         if r.returncode != 0:
             tail = "\n    ".join(((r.stderr or r.stdout).strip().splitlines() or ["(no message)"])[-8:])
-            raise RunError(f"{d['action']} failed on {_row_name(row, n)} (exit {r.returncode}):\n    {tail}")
+            raise RunError(f"{d['action']} failed on {name} (exit {r.returncode}):\n    {tail}")
         found = collect_outputs(tool, job, outdir)
-        for oid in output_ids:
-            files = found.get(oid) or []
-            new_values[oid][idx] = files[0] if files else None
+        values = {oid: (Path(found[oid][0]) if found.get(oid) else None) for oid in output_ids}
         for col, spec in columns_from_json.items():
-            new_values[col][idx] = _from_json(found.get(spec.get("output")) or [], spec.get("path", ""))
-    for col, values in new_values.items():
-        series = pd.Series(values, dtype=object).reindex(out.df.index)
-        if col in out.df.columns:  # rows a where: skipped keep what they had
-            series = series.where(series.index.isin(list(rows)), out.df[col].astype(object))
-        numbers = pd.to_numeric(series, errors="coerce")
-        out.df[col] = numbers if numbers.notna().sum() == series.notna().sum() and series.notna().any() else series
-        out.units.pop(col, None)
-    if output_ids:
-        out.df["file"] = out.df["file"].astype(object) if "file" in out.df else None
-        for idx in rows:
-            out.df.at[idx, "file"] = new_values[output_ids[0]].get(idx)
+            values[col] = _from_json(found.get(spec.get("output")) or [], spec.get("path", ""))
+        if output_ids and values.get(output_ids[0]) is not None:
+            values["file"] = values[output_ids[0]]
+        return values
+
+    done, left = run_items(rows, t, one, events, d["action"], _row_name)
+    new: dict[str, dict] = {}
+    for idx, values in done.items():
+        for k, v in values.items():
+            new.setdefault(k, {})[idx] = v
+    set_columns(out, new, list(done))
+    out = leave_out(out, left, heading)
     versions = ((tool.get("hints") or {}).get("SoftwareRequirement") or {}).get("packages") or {}
     return out, {"action": d["action"], "app": app.path.name,
                  "versions": {k: (v.get("version") or [None])[0] for k, v in versions.items()},

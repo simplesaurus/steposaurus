@@ -40,7 +40,7 @@ def _stars(path: Path):
                 return max(0, int(m[1]))
     try:
         with open(path, "rb") as f:
-            m = RATING.search(f.read(8_000_000))
+            m = RATING.search(f.read(262_144))   # XMP sits near the start
     except OSError:
         return None
     return max(0, int(m[1])) if m else None

@@ -8,8 +8,9 @@ to say where the file is.
 macOS and Linux. The `steposaurus` package (in `src/`) reads and checks
 pipelines in the decided format and runs them from a terminal: inputs become a table (file name
 parts as columns, joined with a sample sheet), formula, filter and app steps
-run in order, and each run gets a results folder. The copy line and the
-browser page don't use it yet. Built-in actions cover the five test
+run in order, and each run gets a results folder. `steposaurus open FILE.md`
+opens the browser page a pipeline runs in (the copy line doesn't start it
+yet). Built-in actions cover the five test
 pipelines (`uv run steposaurus actions` lists them with their settings).
 
 ## How it works
@@ -50,6 +51,7 @@ and writes the results folder (saved files, `left-out.csv`, `run.json`, and
 ```
 uv run steposaurus check FILE.md --apps apps
 uv run steposaurus run FILE.md --apps apps -i reads=path/to/folder -i shortest=30
+uv run --all-extras steposaurus open FILE.md --apps apps
 ```
 - `src/steposaurus/actions/`: the built-in actions, as Python functions
   with `@action` (`tables.py`: subtract-blanks, fit-line; `curves.py`:
@@ -58,6 +60,13 @@ uv run steposaurus run FILE.md --apps apps -i reads=path/to/folder -i shortest=3
   fix-exposure, straighten, resize, add-text). Heavy packages are optional
   groups (`images`, `photos`, `curves` in pyproject.toml), imported inside
   each action, so the check never needs them.
+- `src/steposaurus/web/`: the browser page a pipeline runs in. `server.py`
+  serves it on 127.0.0.1 only, with a secret in the address, and shows what a
+  pipeline does and needs before anything is installed or run; `worker.py`
+  is the process a run happens in; `ui.html` is the page (Setup, Run,
+  Results). `envs.py` makes the environment a pipeline's actions need, pinned
+  by `constraints.txt`, which is exported from `uv.lock`:
+  `uv export --all-extras --no-hashes --no-emit-project --no-header --format requirements.txt -o src/steposaurus/constraints.txt`
 - `tests/pipelines/`: the five test pipelines, which must pass the check
 
 - `site/`: served by GitHub Pages at https://simplesaurus.github.io/steposaurus/
