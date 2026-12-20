@@ -1,7 +1,9 @@
 # Inputs
 
-An `inputs` block lists what the person running the pipeline gives. Each
-input has a name, used in formulas as `$name`, and settings.
+An `inputs` block lists what the person running the pipeline gives: their
+files, and any numbers or choices the steps need. Each input becomes a
+question on the pipeline's page, and its answer reaches the steps in one of
+three ways, depending on what it is.
 
 ```inputs
 photos:
@@ -15,7 +17,53 @@ volume_plated:
   default: 0.1
 ```
 
-## Settings
+## How an input reaches the steps
+
+| What the person gives | Write | What the steps get |
+|---|---|---|
+| A folder of files: photos, images, reads | `type: Directory` | **The items.** A row for each file, with columns `file` and `file_name`. Each step runs on every row. |
+| A table: a sample sheet, plate map, plate reader export | `type: File` with `format: csv` (or `tsv`, `xlsx`, `xls`) | **Columns joined onto the items**, matched on the columns they share, such as `plate` or `well`. With no folder input, the table's rows are the items. |
+| A number, text, yes or no, or a choice | `type: float`, `int`, `string`, `boolean` or `enum` | **One value**, written `$name` in formulas and step settings: `calculate: cfu_per_ml = colonies / $volume_plated`. |
+| Any other file: a model, a reference | `type: File` | **Its path**, for a [Python step](../how-to/python-step.md): `inputs["name"]`. |
+
+So most pipelines have one folder input, for the things to process, and
+perhaps a table that says what each of them is. The rest are settings the
+person may want to change, each with a `default`.
+
+### The person's side
+
+The page shows each input as a field, with its `label` as the question:
+
+- **A folder** has **Browse...**, which shows how many files fit, and
+  **From phone...**, which takes photos straight from a phone.
+- **A file** has **Browse...**, which shows only files of its `format`.
+- **A number** can be typed with a unit: `50 µL` for an input in `mL` is
+  taken as 0.05 mL. A plain `50` is in the input's own unit.
+- **A choice** is a list of its `symbols`, and **yes or no** a list of
+  the two.
+
+The inputs are checked before anything runs: a missing file, a table
+without a column the pipeline needs, or a number in the wrong unit is
+listed under **Problems** on the page, and the run can't start until it's
+put right. Values can also be given on the
+[command line](command-line.md) with `-i name=value`.
+
+### Using the items in steps
+
+Items from a folder have these columns, which steps can use by name:
+
+| Column | What it holds |
+|---|---|
+| `file` | the file. Actions that work on files use it, and change it when they make a new one. |
+| `file_name` | its name, such as `plate07.jpg` |
+| each `{part}` of `names` | `plate` = 7 for `plate{plate}.jpg` |
+| `stars`, `date_taken` | for photos: the star rating and when it was taken |
+| a table's columns | joined on, as above |
+
+Steps add their own columns as they go: `calculate: area_mm2 = area_px *
+$mm_per_px` makes `area_mm2` for each item.
+
+## Settings of an input
 
 | Setting | What it does |
 |---|---|

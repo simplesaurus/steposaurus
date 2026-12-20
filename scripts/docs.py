@@ -65,6 +65,14 @@ def actions() -> None:
         if name in used:
             out += ["Used in: " + ", ".join(f"[{x}](../examples/{x}.md)" for x in sorted(used[name])) + ".", ""]
     (DOCS / "reference" / "actions.md").write_text("\n".join(out), encoding="utf-8")
+    # One line each, for the quick reference page (docs/reference/quick.md).
+    short = ["| Action | Does | Settings |", "|---|---|---|"]
+    for name, spec in sorted(cat.items()):
+        keys = ", ".join(f"`{k}`" for k in (spec.get("settings") or {}))
+        short.append(f"| [`{name}`](actions.md#{name}) | {spec.get('label', '')} | {keys} |")
+    snippets = ROOT / "build" / "docs-snippets"
+    snippets.mkdir(parents=True, exist_ok=True)
+    (snippets / "actions-list.md").write_text("\n".join(short) + "\n", encoding="utf-8")
 
 
 def examples() -> None:

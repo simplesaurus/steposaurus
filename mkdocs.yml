@@ -38,6 +38,8 @@ markdown_extensions:
   - pymdownx.superfences
   - pymdownx.tabbed: { alternate_style: true }
   - pymdownx.keys
+  # Made by scripts/docs.py: the actions on the quick reference page.
+  - pymdownx.snippets: { base_path: [build/docs-snippets], check_paths: true }
 
 nav:
   - Home: index.md
@@ -52,6 +54,15 @@ nav:
       - Do a step in Python: how-to/python-step.md
       - Share a pipeline: how-to/share.md
       - Fix a problem: how-to/problems.md
+  - Reference:
+      - Quick reference: reference/quick.md
+      - The pipeline file: reference/pipeline-file.md
+      - Inputs: reference/inputs.md
+      - Steps: reference/steps.md
+      - Formulas: reference/formulas.md
+      - Actions: reference/actions.md
+      - Results and reports: reference/results.md
+      - Command line: reference/command-line.md
   - Examples:
       - All examples: examples/index.md
       - ELISA: examples/elisa.md
@@ -64,14 +75,6 @@ nav:
       - Nuclei: examples/nuclei.md
       - Field temperatures: examples/field-temperatures.md
       - Cover palette: examples/cover-palette.md
-  - Reference:
-      - The pipeline file: reference/pipeline-file.md
-      - Inputs: reference/inputs.md
-      - Steps: reference/steps.md
-      - Formulas: reference/formulas.md
-      - Actions: reference/actions.md
-      - Results and reports: reference/results.md
-      - Command line: reference/command-line.md
   - How it works:
       - What happens when you paste the line: explanation/how-it-works.md
       - What's kept on your computer: explanation/storage.md
