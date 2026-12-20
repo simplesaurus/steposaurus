@@ -294,7 +294,8 @@ class App:
             self.s.update(log=[], results=None, operator=operator)
             self.s["run"] = {"state": "running", "began": time.time(), "step": 0, "progress": None, "current": "",
                              "out": str(folder), "number": (self.s["run"] or {}).get("number", 0) + 1,
-                             "done": {}, "pictures": {}, "left": {names.get(k, k): v for k, v in skip.items()}}
+                             "done": {}, "pictures": {}, "left": {names.get(k, k): v for k, v in skip.items()},
+                             "steps_t": [None] * len(self.s["pipeline"]["steps"]), "ticks": []}
             try:
                 self.start_worker(python)
             except OSError as e:
@@ -370,12 +371,18 @@ class App:
             self.s["log"].append([e["time"], e["text"], ""])
         elif t == "step":
             self.s["pipeline"]["steps"][e["n"]]["status"] = e["status"]
+            now = round(time.time() - r["began"], 2)
             if e["status"] == "run":
                 r.update(step=e["n"], progress=None, current="")
+                r["steps_t"][e["n"]] = [now, None]
+            elif r["steps_t"][e["n"]]:
+                r["steps_t"][e["n"]][1] = now
         elif t == "item":
             r.update(progress=[e["n"] - 1, e["total"]], current=e["name"])
         elif t == "item_done":
             r["progress"] = [e["n"], e["total"]]
+            r["ticks"].append([round(time.time() - r["began"], 2), r["step"], e["n"], e["total"]])   # for the speed chart
+            del r["ticks"][:-3000]
             r["done"][e["name"]] = {k: v for k, v in e["values"].items() if not str(v).startswith(("/", "\\")) or k == "file"}
             if e["pictures"]:
                 r["pictures"][e["name"]] = e["pictures"]
@@ -482,6 +489,8 @@ class App:
                 pictures.append({"name": rel, "path": str(f)})
         pictures.sort(key=lambda x: x["name"].startswith("pictures/"))   # saved results first, then the steps' own
         return {"status": status, "info": info, "tables": [t for t in tables if t], "charts": charts,
+                "steps": [{"name": s_.get("heading", ""), "rows_in": s_.get("rows_in"), "rows_out": s_.get("rows_out"),
+                           "seconds": s_.get("seconds")} for s_ in record.get("steps", [])],
                 "pictures": pictures[:200], "files": files, "folder": str(folder)}
 
     @staticmethod
@@ -579,6 +588,7 @@ class App:
     def state(self) -> dict:
         with self.lock:
             s = json.loads(json.dumps(self.s, default=str))
+        s["now"] = time.time()
         if self.phone:
             s["phone"] = {**self.phone.state(), "input": self.phone_input}
             s["rev"] = f"{s['rev']}.{len(self.phone.files)}.{int(self.phone.running)}"

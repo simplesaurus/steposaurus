@@ -78,6 +78,10 @@ dialog { border: 1px solid #8a8a8a; padding: 0; width: min(720px, 94vw); backgro
 .files { display: flex; gap: 6px; height: 340px; padding: 0 8px; }
 .files > div { overflow: auto; } .files button { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 3px 8px; }
 .files button:hover { background: #e8f1fa; } .files button[aria-pressed=true] { background: #cfe3f6; }
+.progcharts { display: flex; gap: 14px; margin-top: 8px; }
+.progcharts > div { flex: 1 1 0; min-width: 0; }
+.stepbars svg { max-width: 560px !important; }
+.progcharts svg, .stepbars svg { width: 100%; max-width: 400px; height: auto; display: block; font: 11px "Segoe UI", system-ui, sans-serif; }
 .chart svg { width: 100%; height: auto; display: block; max-height: 420px; }
 @media (max-width: 1000px) { html, body { height: auto; } #body, #screen { flex-wrap: wrap; } #steps, #screen, #screen > * { flex: 1 1 100% !important; } .view { min-height: 300px; } .scroll { max-height: 420px; } }
 .pic { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; }
@@ -169,6 +173,7 @@ async function act(name, body) {
 async function poll() {
   try {
     const n = await api("state");
+    U.clock = [n.now, Date.now() / 1000];
     const back = gone; gone = false;
     if (!S || n.rev !== S.rev || back) {
       const was = S; S = n;
@@ -183,7 +188,7 @@ async function poll() {
       }
       if (was && was.screen === "first" && S.screen === "setup") scan();
       draw();
-    }
+    } else if (S.run && S.run.state === "running" && U.part && U.part.prog) drawProgress();   // the clock moves on
   } catch (e) { if (!gone) { gone = true; draw(true); } }
 }
 async function scan() {
@@ -339,7 +344,7 @@ const SCREENS = {
       put(X.items, h("table", {}, h("thead", {}, h("tr", {}, ["Use", ...(pics ? [""] : []), "Item", ...cols.map(words)].map(t => h("th", { scope: "col" }, t)))),
         h("tbody", {}, S.items.map(it => h("tr", { class: U.off.has(it.row) ? "out" : "" },
           h("td", {}, h("input", { type: "checkbox", style: "display: block; margin: 0", checked: !U.off.has(it.row), "aria-label": "Use " + it.name, onchange: e => { e.target.checked ? U.off.delete(it.row) : U.off.add(it.row); U.offNames = new Set(S.items.filter(x => U.off.has(x.row)).map(x => x.name)); draw(true); } })),
-          pics && h("td", { style: "padding: 2px 4px" }, thumb(itemImage(it))),
+          pics && h("td", { style: "padding: 2px 4px; width: 1%" }, thumb(itemImage(it))),
           h("td", {}, it.values.file_name || it.name), cols.map(c => h("td", {}, short(it.values[c]))))))));
     },
     foot: () => [U.busy ? "Reading files" : "Ready", S.items.length && `${S.items.length - U.off.size} of ${S.items.length} items selected`],
@@ -363,17 +368,15 @@ const SCREENS = {
       const sel = U.sel, pics = sel ? R.pictures[sel] || [] : [];
       put(X.cap, sel || "", sel && R.left[sel] ? h("span", {}, ` left out: ${R.left[sel]}`) : "");
       X.v.show(pics[pics.length - 1], sel ? "No picture for this item" : "Pictures appear here as items are done");
-      const p = R.progress, step = S.pipeline.steps[R.step];
-      put(X.prog, h("div", { style: "display: flex; justify-content: space-between; margin-bottom: 4px" }, h("span", {}, { stopped: "Stopped", done: "Finished", paused: "Paused: " + step.name }[R.state] || step.name), h("span", {}, p ? `${p[0]} of ${p[1]} items` : "")),
-        R.state === "done" ? h("progress", { value: 1, max: 1 }) : p ? h("progress", { max: p[1], "aria-label": "Progress of this step", value: p[0] }) : h("progress", { "aria-label": "Working" }));
+      drawProgress();
       const end = X.log.scrollTop + X.log.clientHeight > X.log.scrollHeight - 30;
       put(X.log, S.log.filter(l => l[1]).slice(-400).map(l => h("div", {}, l[0] + " " + l[1])));
       if (end) X.log.scrollTop = X.log.scrollHeight;
       const list = runItems(), top = X.list.scrollTop, byName = Object.fromEntries(S.items.map(it => [it.name, it]));
-      const img = n => itemImage(byName[n], R.pictures[n]), pics = list.some(it => img(it.name));
-      put(X.list, h("table", {}, h("thead", {}, h("tr", {}, [...(pics ? [""] : []), "Item", "Status"].map(t => h("th", { scope: "col" }, t)))),
+      const img = n => itemImage(byName[n], R.pictures[n]), thumbs = list.some(it => img(it.name));
+      put(X.list, h("table", {}, h("thead", {}, h("tr", {}, [...(thumbs ? [""] : []), "Item", "Status"].map(t => h("th", { scope: "col" }, t)))),
         h("tbody", {}, list.map(it => h("tr", { class: "pick " + (it.name === sel ? "sel" : it.left ? "out" : ""), onclick: () => { U.sel = it.name; U.follow = false; draw(); } },
-          pics && h("td", { style: "padding: 2px 4px" }, thumb(img(it.name))),
+          thumbs && h("td", { style: "padding: 2px 4px; width: 1%" }, thumb(img(it.name))),
           h("td", {}, h("button", { type: "button", class: "link", style: "color: inherit; text-decoration: none" }, it.name)), h("td", { title: it.left || "" }, it.status))))));
       X.list.scrollTop = top;
       const vals = sel && R.done[sel];
@@ -453,10 +456,14 @@ const SCREENS = {
     build() {
       U.part = { list: h("ul", { style: "list-style: none; margin: 0; padding: 4px 0" }), head: h("h2", { class: "p" }), table: h("div", { class: "scroll" }) };
       const R = S.results, X = U.part;
-      return [h("div", { class: "box fill", style: "flex: 1 1 50%" }, X.head, X.table),
+      return [R.tables.length ? h("div", { class: "box fill", style: "flex: 1 1 50%" }, X.head, X.table) : null,
         h("div", { class: "col", style: "flex: 1 1 45%; overflow: auto" },
           R.charts.map(c => panel(c.spec.title || chartTitle(c.spec), h("div", { class: "chart pad" }, chart(c.spec)))),
-          R.pictures.length ? panel("Pictures", h("div", { class: "thumbs" }, R.pictures.map(p => h("figure", {}, h("img", { src: pic(p.path), alt: p.name, onclick: () => window.open(pic(p.path)) }), h("figcaption", {}, h("span", {}, p.name)))))) : null,
+          R.steps && R.steps.length ? panel("How the run went", h("div", { class: "pad stepbars" }, stepBars(R.steps.reduce((a, x) => {
+            const last = a[a.length - 1];
+            if (last && last.name === x.name) { last.sec += x.seconds || 0; last.out = x.rows_out; } else a.push({ name: x.name, sec: x.seconds || 0, in: x.rows_in, out: x.rows_out, state: "done" });
+            return a; }, []).map(x => ({ ...x, note: x.in === x.out ? `${x.out} rows` : `${x.in} → ${x.out} rows` }))))) : null,
+          ...picturePanels(R.pictures),
           panel("Run information", rows([...R.info.map(([k, v]) => [k, when(v)]), ["Status", R.status]])),
           panel("Files", X.list))];
     },
@@ -471,6 +478,100 @@ const SCREENS = {
     foot: () => [S.results.status, S.run && S.run.took && `Run time ${Math.round(S.run.took)} s`, S.results.folder],
   },
 };
+
+// The pictures the run saved, then (closed if there are those) the pictures its steps made along the way.
+function picturePanels(all) {
+  const fig = p => h("figure", {}, h("img", { src: pic(p.path), alt: p.name, loading: "lazy", onclick: () => window.open(pic(p.path)) }), h("figcaption", {}, h("span", {}, p.name)));
+  const saved = all.filter(p => !p.name.startsWith("pictures/")), steps = all.filter(p => p.name.startsWith("pictures/"));
+  const out = [];
+  if (saved.length) out.push(panel("Pictures", h("div", { class: "thumbs" }, saved.map(fig))));
+  if (steps.length) out.push(h("section", { class: "box" }, h("details", { open: !saved.length },
+    h("summary", { class: "p", style: "cursor: pointer" }, `Pictures from the steps (${steps.length})`), h("div", { class: "thumbs" }, steps.map(fig)))));
+  return out;
+}
+
+// ------------------------------------------- progress: speed, time left, time per step
+const runClock = () => (U.clock ? U.clock[0] + Date.now() / 1000 - U.clock[1] : Date.now() / 1000) - S.run.began;
+function dur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + " s";
+  if (sec < 3600) return Math.round(sec / 60) + " min";
+  return Math.floor(sec / 3600) + " h " + Math.round(sec % 3600 / 60) + " min";
+}
+function rate(perSec) {
+  if (perSec >= 1) return `${+perSec.toFixed(1)} items a second`;
+  if (perSec * 60 >= 1) return `${+(perSec * 60).toFixed(1)} items a minute`;
+  return `${+(perSec * 3600).toFixed(1)} items an hour`;
+}
+// Items a second in this step, from its last 20 items.
+function speedOf(R) {
+  const ticks = R.ticks.filter(k => k[1] === R.step), st = R.steps_t[R.step];
+  if (!ticks.length || !st) return null;
+  const last = ticks.slice(-20), first = last.length > 1 ? last[0] : [st[0], R.step, 0];
+  const dt = last[last.length - 1][0] - first[0], dn = last[last.length - 1][2] - first[2];
+  return dt > 0 && dn > 0 ? dn / dt : null;
+}
+function drawProgress() {
+  const R = S.run, X = U.part, p = R.progress, step = S.pipeline.steps[R.step], now = runClock();
+  const speed = R.state === "running" && p ? speedOf(R) : null, left = speed ? (p[1] - p[0]) / speed : null;
+  const label = { stopped: "Stopped", done: "Finished", paused: "Paused: " + step.name }[R.state] || step.name;
+  put(X.prog, h("div", { style: "display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px" }, h("strong", {}, label),
+      h("span", {}, [p && `${p[0]} of ${p[1]} items`, speed && rate(speed), left !== null && (left < 5 ? "almost done with this step" : `about ${dur(left)} left in this step`), `${dur(now)} so far`].filter(Boolean).join("  ·  "))),
+    R.state === "done" ? h("progress", { value: 1, max: 1 }) : p ? h("progress", { max: p[1], "aria-label": "Progress of this step", value: p[0] }) : h("progress", { "aria-label": "Working" }),
+    h("div", { class: "progcharts" }, h("div", {}, itemsChart(R, now, speed)), h("div", {}, stepBars(stepTimes(R, now)))));
+}
+// Items done in this step against time, with where it should end.
+function itemsChart(R, now, speed) {
+  const W = 400, H = 110, L = 30, T = 16, w = W - L - 8, hh = H - T - 18;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Items done in this step over time" });
+  svg.append(s("text", { x: 0, y: 10, fill: "#444" }, "Items done in this step"));
+  const st = R.steps_t[R.step], ticks = R.ticks.filter(k => k[1] === R.step), p = R.progress;
+  if (!st || !p || !ticks.length) { svg.append(s("text", { x: L, y: T + hh / 2 + 4, fill: "#767676" }, p ? "Waiting for the first item..." : "This step works on everything at once.")); return svg; }
+  const t0 = st[0], tEnd = st[1] !== null ? st[1] - t0 : now - t0, total = p[1];
+  const eta = speed ? tEnd + (total - p[0]) / speed : tEnd, span = Math.max(eta, tEnd, 1);
+  const X = v => L + v / span * w, Y = v => T + hh - v / Math.max(total, 1) * hh;
+  svg.append(s("line", { x1: L, x2: L + w, y1: T + hh, y2: T + hh, stroke: "#bdbdbd" }), s("line", { x1: L, x2: L, y1: T, y2: T + hh, stroke: "#bdbdbd" }),
+    s("line", { x1: L, x2: L + w, y1: Y(total), y2: Y(total), stroke: "#e2e2e2", "stroke-dasharray": "2 3" }),
+    s("text", { x: L - 4, y: Y(total) + 4, "text-anchor": "end", fill: "#444" }, String(total)), s("text", { x: L - 4, y: T + hh + 4, "text-anchor": "end", fill: "#444" }, "0"),
+    s("text", { x: L, y: H - 2, fill: "#444" }, "0"), s("text", { x: L + w, y: H - 2, "text-anchor": "end", fill: "#444" }, dur(span)));
+  const pts = [[0, 0], ...ticks.map(k => [k[0] - t0, k[2]])], line = pts.map(q => `${X(q[0])},${Y(q[1])}`).join(" ");
+  svg.append(s("polygon", { points: `${X(0)},${Y(0)} ${line} ${X(pts[pts.length - 1][0])},${Y(0)}`, fill: "#cfe3f6" }),
+    s("polyline", { points: line, fill: "none", stroke: "#0a64ad", "stroke-width": 1.6 }));
+  if (speed && p[0] < total) {
+    const a = pts[pts.length - 1];
+    svg.append(s("line", { x1: X(a[0]), y1: Y(a[1]), x2: X(eta), y2: Y(total), stroke: "#0a64ad", "stroke-dasharray": "4 3", opacity: 0.6 }),
+      s("circle", { cx: X(eta), cy: Y(total), r: 2.5, fill: "#0a64ad" }));
+  }
+  return svg;
+}
+// [{name, sec, state, note}] for each step heading, in order.
+function stepTimes(R, now) {
+  const out = [];
+  S.pipeline.steps.forEach((st, i) => {
+    const t = R.steps_t[i], sec = t ? (t[1] !== null ? t[1] - t[0] : now - t[0]) : null;
+    const last = out[out.length - 1];
+    if (last && last.name === st.name) { if (sec !== null) last.sec = (last.sec || 0) + sec; if (st.status === "run" || st.status === "ask") last.state = st.status; else if (last.state !== "run" && last.state !== "ask") last.state = st.status; }
+    else out.push({ name: st.name, sec, state: st.status });
+  });
+  return out;
+}
+// How long each step took (or has taken so far), as bars.
+function stepBars(rows, title = "Time per step") {
+  const wide = rows.some(r => r.note), W = wide ? 560 : 400, row = 17, L = 140, top = 18, H = top + rows.length * row + 2, max = Math.max(...rows.map(r => r.sec || 0), 0.001), w = W - L - (wide ? 150 : 58);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": title });
+  svg.append(s("text", { x: 0, y: 10, fill: "#444" }, title));
+  rows.forEach((r, i) => {
+    const y = top + i * row, name = r.name.length > 20 ? r.name.slice(0, 19) + "…" : r.name;
+    svg.append(s("text", { x: L - 6, y: y + 11, "text-anchor": "end", fill: r.state === "wait" ? "#767676" : "#1a1a1a" }, s("title", {}, r.name), name),
+      s("rect", { x: L, y: y + 2, width: w, height: row - 5, fill: "#f0f0f0" }));
+    if (r.sec !== null && r.sec !== undefined) {
+      const colour = { fail: "#b3261e", run: "#5b9bd5", ask: "#c98a00" }[r.state] || "#0a64ad";
+      svg.append(s("rect", { x: L, y: y + 2, width: Math.max(1.5, r.sec / max * w), height: row - 5, fill: colour }),
+        s("text", { x: L + w + 4, y: y + 11, fill: "#444" }, (r.state === "run" ? "" : "") + dur(r.sec) + (r.note ? "  " + r.note : "")));
+    } else svg.append(s("text", { x: L + w + 4, y: y + 11, fill: "#767676" }, "waiting"));
+  });
+  return svg;
+}
 
 // ------------------------------------------- charts from Vega-Lite files
 // The run writes each chart as Vega-Lite; this draws the kinds pipelines

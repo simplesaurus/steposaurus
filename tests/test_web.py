@@ -204,3 +204,18 @@ class Choices(Server):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PageScripts(unittest.TestCase):
+    """The pages' scripts parse: a mistake in one leaves a blank page."""
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "needs Node.js")
+    def test_scripts_parse(self):
+        import subprocess
+        web = HERE.parent / "src" / "steposaurus" / "web"
+        code = ("const fs = require('fs');"
+                "for (const f of process.argv.slice(1)) for (const m of fs.readFileSync(f, 'utf8')"
+                ".matchAll(/<script>([\\s\\S]*?)<\\/script>/g)) new Function(m[1]);")
+        r = subprocess.run(["node", "-e", code, str(web / "ui.html"), str(web / "phone.html")],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
