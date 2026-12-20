@@ -109,11 +109,14 @@ ones a pipeline's steps use, so whoever runs it needs nothing set up first:
 | `git` | The repository's https address. |
 | `ref` | A tag or commit. Required, so the pipeline runs the same code each time. |
 | `token` | For a private repository: the name of a [secret input](inputs.md#a-secret) holding a token that can read it. |
+| `host` | Optional: what kind of server it is. `github` (github.com or GitHub Enterprise), `gitlab` (gitlab.com or a GitLab server), or `git` for any other, such as Gitea or Bitbucket. Left out, github.com is GitHub and any other address is taken to be GitLab. |
 
 The first time the pipeline opens, each pack is downloaded as an archive
 (from GitHub, or from a GitLab server's API), so the computer doesn't need
 git. If that fails and git is installed, git fetches it with the person's
-own sign-in. Packs are kept in `.steposaurus/packs` in the home folder, so
+own sign-in. A `host: git` pack is always fetched by git, which needs git
+installed; its token is sent as a Bearer header, which Gitea and Bitbucket
+access tokens accept. Packs are kept in `.steposaurus/packs` in the home folder, so
 a pipeline that has run once works offline. A private pack that needs its
 token shows a problem on the page: type the token and press **Get the
 packs**.

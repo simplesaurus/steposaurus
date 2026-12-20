@@ -153,6 +153,53 @@ class Packs(unittest.TestCase):
         url, headers = packs._archive_urls(pk, "t")[0]
         self.assertEqual((url, headers["Authorization"]), ("https://api.github.com/repos/lab/pack/zipball/v2", "Bearer t"))
 
+    def test_host_says_what_kind_of_server(self):
+        bad = PIPE.replace("  token: pack_token\n", "  token: pack_token\n  host: gitea\n", 1)
+        self.assertTrue(any("host is gitlab, github or git" in x.message for x in check(self.pipeline(bad))))
+        ok = PIPE.replace("  token: pack_token\n", "  token: pack_token\n  host: git\n", 1)
+        self.assertEqual([x.message for x in check(self.pipeline(ok)) if "packs" in x.message], [])
+        self.assertEqual(packs.read(self.pipeline(ok).packs)[0].server, "git")
+        # GitHub Enterprise: its API is on its own host.
+        ghe = packs.Pack("https://github.example.com/lab/pack", "v2", kind="github")
+        self.assertEqual(packs._archive_urls(ghe, "t")[0][0], "https://github.example.com/api/v3/repos/lab/pack/zipball/v2")
+        # Left out: github.com is GitHub, anything else GitLab, as before.
+        self.assertEqual(packs.Pack("https://github.com/a/b", "v1").server, "github")
+        self.assertEqual(packs.Pack("https://git.example.com/a/b", "v1").server, "gitlab")
+        # host: git asks for no archive: git fetches it.
+        self.assertEqual(packs._archive_urls(packs.Pack("https://git.example.com/a/b", "v1", kind="git"), "t"), [])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_host_git_sends_the_token_as_a_header_not_an_argument(self):
+        import http.server
+        import threading
+        seen = []
+
+        class Refuse(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Refuse)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            pk = packs.Pack(f"http://127.0.0.1:{srv.server_port}/lab/pack", "v1", kind="git")
+            real_run = subprocess.run
+            argv = []
+
+            def run(args, **kw):
+                argv.append(args)
+                return real_run(args, **kw)
+            with mock.patch.object(packs.subprocess, "run", side_effect=run), self.assertRaises(packs.PackError) as e:
+                packs._by_git(pk, self.tmp / "dest", "tok-12345")
+        finally:
+            srv.shutdown()
+        self.assertIn("Bearer tok-12345", seen)
+        self.assertNotIn("tok-12345", json.dumps(argv))
+        self.assertNotIn("tok-12345", str(e.exception))
+
     def test_an_archive_cannot_write_outside_its_folder(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:

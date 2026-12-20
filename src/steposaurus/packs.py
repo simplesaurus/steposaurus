@@ -7,6 +7,7 @@ repository, fetched the first time a pipeline needs them.
     - git: https://git.example.com/me/private-pack
       ref: 3f2c1a9
       token: pack_token        # a secret input, for a private repository
+      host: gitlab             # optional: gitlab, github or git
     ```
 
 Each pack is pinned to a `ref` (a tag or commit), so the pipeline runs the
@@ -14,6 +15,12 @@ same code next year. A pack is downloaded as an archive over HTTPS, so the
 computer needs no git: from GitHub (public, or with a token), or from a
 GitLab server's API. If that fails and git is installed, git fetches it,
 with the person's own credentials (an SSH key or a credential helper).
+
+`host:` says what kind of server it is: `github` (github.com or GitHub
+Enterprise), `gitlab` (gitlab.com or a GitLab server), or `git` for any
+other (Gitea, Bitbucket, a plain git server), which git fetches, sending
+the token as a Bearer header. Left out, github.com is GitHub and any other
+host is taken to be GitLab.
 
 Packs are kept in ~/.steposaurus/packs/<host>/<path>/<ref>, so once fetched
 they work offline. A pack's actions are in its `apps/` folder (or at its
@@ -40,6 +47,7 @@ from .secrets_store import home
 
 MARK = ".steposaurus-pack.json"
 REF = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+HOSTS = ("gitlab", "github", "git")
 
 
 class PackError(Exception):
@@ -51,6 +59,12 @@ class Pack:
     git: str
     ref: str
     token: str = ""        # the name of a secret input, for a private repository
+    kind: str = ""         # gitlab, github or git; "" to tell from the address
+
+    @property
+    def server(self) -> str:
+        """What kind of server it is: the host: setting, or a guess from the address."""
+        return self.kind or ("github" if self.host == "github.com" else "gitlab")
 
     @property
     def host(self) -> str:
@@ -83,8 +97,10 @@ def problems(entries) -> list[str]:
         if not isinstance(e, dict) or "git" not in e:
             out.append(f"packs: pack {n} needs git: (the repository's https address)")
             continue
-        for key in set(e) - {"git", "ref", "token"}:
-            out.append(f"packs: pack {n}: {key!r} isn't a pack setting (git, ref, token)")
+        for key in set(e) - {"git", "ref", "token", "host"}:
+            out.append(f"packs: pack {n}: {key!r} isn't a pack setting (git, ref, token, host)")
+        if "host" in e and e["host"] not in HOSTS:
+            out.append(f"packs: pack {n}: host is gitlab, github or git (for any other server), not {e['host']!r}")
         u = urllib.parse.urlsplit(str(e["git"]))
         if u.scheme != "https" or not u.hostname or not u.path.strip("/"):
             out.append(f"packs: pack {n}: git should be an https address, like https://github.com/lab/pack")
@@ -98,7 +114,7 @@ def problems(entries) -> list[str]:
 def read(entries) -> list[Pack]:
     if problems(entries):
         return []
-    return [Pack(str(e["git"]), str(e["ref"]), str(e.get("token") or "")) for e in entries]
+    return [Pack(str(e["git"]), str(e["ref"]), str(e.get("token") or ""), str(e.get("host") or "")) for e in entries]
 
 
 def _get(url: str, headers: dict) -> bytes:
@@ -109,12 +125,18 @@ def _get(url: str, headers: dict) -> bytes:
 
 def _archive_urls(pack: Pack, token: str | None) -> list[tuple[str, dict]]:
     ref = urllib.parse.quote(pack.ref, safe="")
-    if pack.host == "github.com":
+    if pack.server == "git":
+        return []   # no archive to ask for: git fetches it
+    if pack.server == "github":
+        # github.com's API is api.github.com; GitHub Enterprise's is /api/v3 on its own host.
+        api = "https://api.github.com" if pack.host == "github.com" else f"https://{pack.host}/api/v3"
         if token:
-            return [(f"https://api.github.com/repos/{pack.repo}/zipball/{ref}",
+            return [(f"{api}/repos/{pack.repo}/zipball/{ref}",
                      {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})]
-        return [(f"https://codeload.github.com/{pack.repo}/zip/{ref}", {})]
-    # Anything else is taken to be GitLab, whose API serves an archive of any ref.
+        if pack.host == "github.com":
+            return [(f"https://codeload.github.com/{pack.repo}/zip/{ref}", {})]
+        return [(f"{api}/repos/{pack.repo}/zipball/{ref}", {"Accept": "application/vnd.github+json"})]
+    # GitLab's API serves an archive of any ref.
     project = urllib.parse.quote(pack.repo, safe="")
     base = f"https://{pack.host}"
     return [(f"{base}/api/v4/projects/{project}/repository/archive.zip?sha={ref}",
@@ -146,11 +168,17 @@ def _commit_from(top: str, ref: str) -> str:
     return m.group(1) if m else (ref if re.fullmatch(r"[0-9a-f]{7,40}", ref) else "")
 
 
-def _by_git(pack: Pack, dest: Path) -> str:
+def _by_git(pack: Pack, dest: Path, token: str | None = None) -> str:
     git = shutil.which("git")
     if not git:
         raise PackError("git isn't installed")
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if token and pack.server == "git":
+        # Sent as a header for this fetch only, through the environment: never in the
+        # command line (which other users can see) or a config file.
+        n = int(env.get("GIT_CONFIG_COUNT") or 0)
+        env.update({"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "http.extraHeader",
+                    f"GIT_CONFIG_VALUE_{n}": f"Authorization: Bearer {token}"})
     run = lambda *a: subprocess.run([git, *a], cwd=dest, capture_output=True, text=True, env=env, timeout=300)  # noqa: E731
     dest.mkdir(parents=True, exist_ok=True)
     for args in (("init", "-q"), ("fetch", "-q", "--depth", "1", pack.git, pack.ref), ("checkout", "-q", "FETCH_HEAD")):
@@ -160,6 +188,10 @@ def _by_git(pack: Pack, dest: Path) -> str:
     commit = run("rev-parse", "HEAD").stdout.strip()
     _remove(dest / ".git")
     return commit
+
+
+def _hide(text: str, token: str | None) -> str:
+    return text.replace(token, "(secret)") if token else text
 
 
 def _remove(folder: Path) -> None:
@@ -195,9 +227,9 @@ def fetch(pack: Pack, token: str | None = None) -> Path:
             tmp.mkdir()
         if commit is None:
             try:
-                commit = _by_git(pack, tmp)
+                commit = _by_git(pack, tmp, token)
             except (PackError, OSError, subprocess.TimeoutExpired) as e:
-                why.append(f"git: {e}")
+                why.append(f"git: {_hide(str(e), token)}")
         if commit is None:
             hint = (f" It may be private: give the pipeline's {pack.token} input." if pack.token else
                     " If it's private, the pipeline needs a token: input for it.") if any(
