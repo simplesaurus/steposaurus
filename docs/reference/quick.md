@@ -38,7 +38,7 @@ report: report.md
 ````
 
 Blocks: `inputs` (one), `step` (one or more), `python` (any), `results`
-(one), `report` (at most one). Everything else is for people.
+(one), `report` (at most one), `packs` (at most one: the packs of actions it uses). Everything else is for people.
 [The pipeline file](pipeline-file.md)
 
 ## Inputs

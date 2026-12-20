@@ -88,6 +88,7 @@ class ActionSpec:
 
 
 REGISTRY: dict[str, ActionSpec] = {}
+LOADED: set = set()     # pack files already loaded
 
 
 def action(name: str, label: str, *, shape: str = "each", settings: dict | None = None,
@@ -148,7 +149,7 @@ def load_pack(folder) -> list[str]:
     built_in()
     added = []
     for f in sorted(Path(folder).glob("*.py")):
-        if f.name.startswith("_"):
+        if f.name.startswith("_") or f.resolve() in LOADED:   # loading a pack twice changes nothing
             continue
         before = dict(REGISTRY)
         name = f"steposaurus_pack_{abs(hash(str(f.resolve())))}_{f.stem}"
@@ -160,6 +161,7 @@ def load_pack(folder) -> list[str]:
             REGISTRY.clear()
             REGISTRY.update(before)
             raise
+        LOADED.add(f.resolve())
         for n, a in list(REGISTRY.items()):
             if n in before and before[n] is not a:
                 REGISTRY[n] = before[n]

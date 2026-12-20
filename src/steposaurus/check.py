@@ -60,6 +60,15 @@ def check(p: Pipeline, actions: dict | None = None) -> list[Problem]:
             say(b, f"this {b.kind} block {b.error}")
 
     inputs = _check_inputs(p, say)
+    from .packs import problems as pack_problems
+    for b in p.blocks_of("packs"):
+        if not b.error:
+            for message in pack_problems(b.data["packs"]):
+                say(b, message)
+            for e in b.data["packs"]:
+                t = e.get("token") if isinstance(e, dict) else None
+                if t and str(inputs.get(str(t), {}).get("type", "")).rstrip("?") != "secret":
+                    say(b, f"packs: token: {t} should name a secret input (type: secret)")
     named = set(inputs)                    # $names available so far
     columns = _starting_columns(p)         # None when not known
     summarised = False

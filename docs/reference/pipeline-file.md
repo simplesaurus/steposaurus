@@ -10,6 +10,7 @@ headings, the paragraph under each heading, and these fenced blocks:
 | ` ```python ` | a step written in Python: [Do a step in Python](../how-to/python-step.md) | any |
 | ` ```results ` | what to save and chart: [Results and reports](results.md) | usually one |
 | ` ```report ` | the report's own text: [Make a report](../how-to/report.md) | at most one |
+| ` ```packs ` | packs of actions the steps use: [Packs](#packs) | at most one |
 
 Everything else is for people and is left alone: other paragraphs, lists,
 pictures, tables and other code blocks, including the copy lines.
@@ -88,3 +89,35 @@ Steposaurus checks the whole file every time it opens it, and lists each
 problem with its line: a misspelt setting, a column no step makes, a
 formula with mismatched units. Nothing runs until the errors are fixed.
 Warnings, such as a step with no sentence, don't stop a run.
+
+## Packs
+
+A pack is a git repository of [app files and Python actions](https://github.com/simplesaurus/steposaurus/tree/main/apps)
+that a lab or team keeps for its own pipelines. A `packs` block names the
+ones a pipeline's steps use, so whoever runs it needs nothing set up first:
+
+```packs
+- git: https://github.com/example-lab/lab-pack
+  ref: v1.2
+- git: https://git.example.com/me/private-pack
+  ref: 3f2c1a9d
+  token: pack_token
+```
+
+| Setting | What it is |
+|---|---|
+| `git` | The repository's https address. |
+| `ref` | A tag or commit. Required, so the pipeline runs the same code each time. |
+| `token` | For a private repository: the name of a [secret input](inputs.md#a-secret) holding a token that can read it. |
+
+The first time the pipeline opens, each pack is downloaded as an archive
+(from GitHub, or from a GitLab server's API), so the computer doesn't need
+git. If that fails and git is installed, git fetches it with the person's
+own sign-in. Packs are kept in `.steposaurus/packs` in the home folder, so
+a pipeline that has run once works offline. A private pack that needs its
+token shows a problem on the page: type the token and press **Get the
+packs**.
+
+The page lists the packs, with the commit each one is at, beside the steps
+before anything runs, and `run.json` records them. Running a pack's code is
+trusting the pack, as running the file's own Python is.

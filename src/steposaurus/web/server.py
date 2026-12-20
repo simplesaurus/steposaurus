@@ -55,6 +55,9 @@ class App:
             load_pack(folder)
         self.text = self.path.read_text(encoding="utf-8")
         self.p = read(self.path)
+        self.given_apps = list(self.apps)
+        self.pack_problems: list[str] = []
+        self.get_packs_now()
         self.actions = catalogue(load(self.apps))
         self.groups = envs.needs(self.p)
         self.lock = threading.RLock()
@@ -68,13 +71,15 @@ class App:
         # Secrets belong to the id in the file's copy lines, as the run process finds them.
         self.secret_scope = secrets_store.pipeline_id(self.text, self.path.stem)
         allowed = self.load("allowed.json").get(self.id)
-        self.problems = [str(x) for x in check(self.p, self.actions) if x.severity == "error"]
+        self.problems = self.pack_problems + [str(x) for x in check(self.p, self.actions) if x.severity == "error"
+                                              and not (self.pack_problems and "no action called" in x.message)]
         self.s: dict = {
             "rev": 0, "screen": "setup" if allowed == self.sha and envs.ready(self.groups) else "first",
             "changed": bool(allowed and allowed != self.sha), "installing": "", "error": "",
             "pipeline": self.describe(), "software": envs.software(self.groups), "problems": self.problems,
             "items": [], "columns": [], "notes": [], "scan_error": "", "log": [], "run": None, "results": None,
             "operator": self.load("last.json").get("_operator") or self.user(),
+            "packs": self.pack_list(),
         }
         self.s["inputs"] = self.inputs()
         self.s["out"] = self.load("last.json").get(self.id, {}).get("_out") or str(self.path.parent / "results")
@@ -99,7 +104,10 @@ class App:
                 lines.append(spec.get("label") or d["action"])
                 lines += [f"{k}: {('yes' if v else 'no') if isinstance(v, bool) else v}" for k, v in d.items()
                           if k not in ("action", "as", "in")]
-                source = "App file" if d["action"] in {n for n in load(self.apps)} else "Steposaurus actions"
+                from ..actions import REGISTRY
+                source = ("App file" if d["action"] in {n for n in load(self.apps)}
+                          else "Pack" if REGISTRY.get(d["action"]) and REGISTRY[d["action"]].module.startswith("steposaurus_pack_")
+                          else "Steposaurus actions")
             if "python" in d:
                 from ..pyblock import read_block
                 py = read_block(str(d["python"]))
@@ -156,6 +164,40 @@ class App:
 
     def touch(self) -> None:
         self.s["rev"] += 1
+
+    # ---- packs the pipeline names
+
+    def get_packs_now(self, typed: dict | None = None) -> None:
+        from .. import packs
+        folders, self.pack_problems = packs.ensure(self.p, packs.tokens(self.p, typed))
+        self.apps = self.given_apps + folders
+
+    def pack_list(self) -> list[dict]:
+        from .. import packs
+        return [packs.describe(k) for k in packs.read(self.p.packs)]
+
+    def get_packs(self, body: dict) -> None:
+        """Fetch the packs again, with any secret typed on the page (a private pack's token)."""
+        values = body.get("values") or {}
+        with self.lock:
+            self.keep_secrets(values)
+            self.get_packs_now(values)
+            self.actions = catalogue(load(self.apps))
+            self.problems = self.pack_problems + [str(x) for x in check(self.p, self.actions) if x.severity == "error"]
+            self.s.update(problems=self.problems, packs=self.pack_list(), pipeline=self.describe())
+            self.touch()
+
+    def keep_secrets(self, values: dict) -> set:
+        """Secrets typed on the page go to the keychain; the names of the secret inputs."""
+        secret = set(secrets_store.secret_names(self.p.inputs))
+        for name in secret:
+            typed = str(values.get(name) or "").strip()
+            if typed:
+                secrets_store.put(secrets_store.key_for(self.p.inputs[name], self.secret_scope, name), typed)
+                for i in self.s.get("inputs", []):
+                    if i["name"] == name:
+                        i["saved"] = True
+        return secret
 
     # ---- small files in ~/.steposaurus
 
@@ -291,14 +333,7 @@ class App:
             if self.s["items"] and len(skip) >= len(self.s["items"]):
                 raise Problem("No items are selected.")
             operator = str(body.get("operator") or "").strip()[:80]
-            secret = set(secrets_store.secret_names(self.p.inputs))
-            for name in secret:   # typed on the page: kept in the keychain, not in last.json
-                typed = str(values.get(name) or "").strip()
-                if typed:
-                    secrets_store.put(secrets_store.key_for(self.p.inputs[name], self.secret_scope, name), typed)
-                    for i in self.s["inputs"]:
-                        if i["name"] == name:
-                            i["saved"] = True
+            secret = self.keep_secrets(values)   # typed on the page: kept in the keychain, not in last.json
             self.store("last.json", self.id, {**{k: str(v) for k, v in values.items() if k not in secret},
                                               "_out": str(out)})
             self.store("last.json", "_operator", operator)
@@ -620,7 +655,8 @@ class App:
 
 def handler(app: App, port: int):
     posts = {"allow": app.allow, "scan": app.scan, "run": app.run, "control": app.control,
-             "browse": app.browse, "pick": app.pick, "open": app.open, "phone": app.phone_start, "phone-done": app.phone_stop}
+             "browse": app.browse, "pick": app.pick, "open": app.open, "phone": app.phone_start, "phone-done": app.phone_stop,
+             "packs": app.get_packs}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):

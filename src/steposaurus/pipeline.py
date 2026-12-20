@@ -66,6 +66,11 @@ class Pipeline:
         return merged
 
     @property
+    def packs(self) -> list:
+        """Every pack entry, from all packs blocks (normally just one)."""
+        return [e for b in self.blocks_of("packs") for e in b.data.get("packs", [])]
+
+    @property
     def steps(self) -> list[Block]:
         return self.blocks_of("step")
 
@@ -99,6 +104,14 @@ def parse(text: str, path: Path | None = None) -> Pipeline:
                 except yaml.YAMLError as e:
                     data, error = {}, _yaml_error(e)
                 sections[-1].blocks.append(Block(lang, data, i + 1, sections[-1].heading, error))
+            elif lang == "packs":            # packs the pipeline's steps come from (packs.py)
+                try:
+                    data = yaml.safe_load("\n".join(body)) or []
+                    error = "" if isinstance(data, list) else "should be a list, with a - before each pack"
+                except yaml.YAMLError as e:
+                    data, error = [], _yaml_error(e)
+                sections[-1].blocks.append(Block("packs", {"packs": data if isinstance(data, list) else []},
+                                                 i + 1, sections[-1].heading, error))
             elif lang == "report":           # the run's report, with {{ }} filled in (report.py)
                 sections[-1].blocks.append(Block("report", {"template": "\n".join(body)}, i + 1, sections[-1].heading, ""))
             elif lang in ("python", "py"):   # a step written in Python (pyblock.py)

@@ -8,6 +8,9 @@ CWL runners, plus a few `stego:` fields for what CWL doesn't cover.
 
 A lab's own apps (in-house or proprietary tools) go in the same format in the
 `apps/` folder of the lab's pack, which can be a private repository.
+A pipeline names the packs it uses in a ` ```packs ` block, pinned to a tag
+or commit, and Steposaurus fetches them the first time it opens: see
+[Packs](../docs/reference/pipeline-file.md#packs).
 
 ## Adding one
 

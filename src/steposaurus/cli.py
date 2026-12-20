@@ -49,10 +49,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    actions = catalogue(load(a.apps))
     worst = 0
     for name in a.files:
         p = read(name)
+        from .packs import ensure, tokens
+        pack_apps, why = ensure(p, tokens(p))
+        for w in why:
+            print(f"{name}: {w}")
+        worst = max(worst, 1 if why else 0)
+        actions = catalogue(load([*a.apps, *pack_apps]))
         found = check(p, actions)
         errors = sum(1 for x in found if x.severity == "error")
         print(f"{name}: {p.title or '(no title)'}")
@@ -95,8 +100,13 @@ def _run(a) -> int:
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
     p = read(a.file)
+    from .packs import ensure, tokens
+    pack_apps, why = ensure(p, tokens(p, given))
+    if why:
+        print("Stopped: " + "\n".join(why))
+        return 1
     try:
-        result = run_pipeline(p, given, load(a.apps), Path(a.out) if a.out else None, ask=ask, log=print)
+        result = run_pipeline(p, given, load([*a.apps, *pack_apps]), Path(a.out) if a.out else None, ask=ask, log=print)
     except (RunError, InputError) as e:
         print(f"Stopped: {e}")
         return 1
