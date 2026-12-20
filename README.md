@@ -64,7 +64,9 @@ uv run --all-extras steposaurus open FILE.md --apps apps
   serves it on 127.0.0.1 only, with a secret in the address, and shows what a
   pipeline does and needs before anything is installed or run; `worker.py`
   is the process a run happens in; `ui.html` is the page (Setup, Run,
-  Results). `envs.py` makes the environment a pipeline's actions need, pinned
+  Results). `phone.py` and `phone.html` let a phone send photos into a folder
+  input: the page shows a QR code for an upload page on the local network,
+  open only until Done is pressed. `envs.py` makes the environment a pipeline's actions need, pinned
   by `constraints.txt`, which is exported from `uv.lock`:
   `uv export --all-extras --no-hashes --no-emit-project --no-header --format requirements.txt -o src/steposaurus/constraints.txt`
 - `tests/pipelines/`: the five test pipelines, which must pass the check

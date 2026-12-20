@@ -54,7 +54,7 @@ tr.pick { cursor: pointer; }
 #steps ul ul { padding: 0 8px 4px 28px; color: #444; }
 .s-run, .s-ask { background: #cfe3f6; } .s-fail { background: #fbe3e1; }
 .form { padding: 10px; display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
-.form .row { display: flex; gap: 6px; } .form .row input { flex: 1; }
+.form .row { display: flex; gap: 6px; flex-wrap: wrap; } .form .row input { flex: 1 1 100%; min-width: 0; } .form .row.short { flex-wrap: nowrap; } .form .row.short input { flex-basis: 0; }
 .view { background: #000; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
 .view svg { width: 100%; height: 100%; display: block; }
 .view p { color: #ddd; }
@@ -239,6 +239,7 @@ function draw(force) {
     put($("bar"), bar);
     if (at >= 0) [...$("bar").querySelectorAll("button,input")][at]?.focus();
   }
+  if (U.phone) drawPhone();
   put($("foot"), (gone ? ["Not connected. The window Steposaurus runs in was closed: run the copy line again."] : screen.foot()).filter(Boolean).map(t => h("span", {}, t)));
 }
 
@@ -308,13 +309,13 @@ const SCREENS = {
         if (i.choices.length || i.kind === "boolean") c = h("select", { id, onchange: e => { set(e); scan(); } }, (i.choices.length ? i.choices : ["yes", "no"]).map(x => h("option", {}, x)));
         else c = h("input", { id, type: "text", oninput: set, onchange: () => scan(), placeholder: i.optional ? "optional" : i.default });
         c.value = U.values[i.name] || "";
-        const row = i.pick ? h("div", { class: "row" }, c, btn("Browse...", () => browse(i))) : i.unit ? h("div", { class: "row", style: "align-items: center" }, c, h("span", { class: "unit" }, i.unit)) : c;
+        const row = i.pick ? h("div", { class: i.pick === "folder" ? "row" : "row short" }, c, btn("Browse...", () => browse(i)), i.pick === "folder" && btn("From phone...", () => phone(i))) : i.unit ? h("div", { class: "row short", style: "align-items: center" }, c, h("span", { class: "unit" }, i.unit)) : c;
         return [h("label", { for: id }, cap(i.label)), row];
       };
       return [h("div", { class: "box fill" }, h("h2", { class: "p" }, "Items"), U.part.head, U.part.items),
         h("aside", { class: "col", style: "flex: 0 0 400px" },
           panel("Inputs", h("div", { class: "form", style: "grid-template-columns: 150px minmax(0, 1fr)" }, S.inputs.map(field))),
-          panel("Output", h("div", { class: "form" }, h("label", { for: "out" }, "Folder"), h("div", { class: "row" }, h("input", { id: "out", type: "text", value: U.out, oninput: e => U.out = e.target.value }), btn("Browse...", () => browse(null))),
+          panel("Output", h("div", { class: "form" }, h("label", { for: "out" }, "Folder"), h("div", { class: "row short" }, h("input", { id: "out", type: "text", value: U.out, oninput: e => U.out = e.target.value }), btn("Browse...", () => browse(null))),
             h("label", { for: "op" }, "Operator"), h("input", { id: "op", type: "text", value: U.operator, oninput: e => U.operator = e.target.value }))),
           h("section", { class: "box fill" }, h("h2", { class: "p" }, "Messages"), U.part.msgs))];
     },
@@ -519,6 +520,50 @@ function nice(lo, hi) {
 async function copy() {
   const t = S.results.tables[U.table];
   if (t) await navigator.clipboard.writeText([t.heads, ...t.rows.map(r => r.map(v => v === null ? "" : v))].map(r => r.join("\t")).join("\n"));
+}
+
+// ------------------------------------------------- photos from a phone
+// The phone scans the code, opens a page on this computer over the local
+// network, and its photos land in a new folder, which becomes this input.
+async function phone(input) {
+  const d = $("dialog");
+  if (!(await act("phone", { input: input.name }))) return;
+  U.phone = { input, shown: "" };
+  d.onclose = () => { if (U.phone) finishPhone(); };
+  drawPhone();
+  d.showModal();
+}
+function drawPhone() {
+  const P = S.phone, d = $("dialog"), X = U.phone;
+  if (!P || !X) return;
+  const key = P.url + "|" + P.files.length + "|" + P.running;
+  if (X.shown === key) return;
+  X.shown = key;
+  const n = P.qr.length, svg = s("svg", { viewBox: `0 0 ${n} ${n}`, width: 260, height: 260, role: "img", "aria-label": "QR code for " + P.url, "shape-rendering": "crispEdges" });
+  svg.append(s("rect", { width: n, height: n, fill: "#fff" }));
+  P.qr.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === "1") svg.append(s("rect", { x, y, width: 1, height: 1, fill: "#000" })); });
+  put(d, h("h2", { class: "p" }, `Photos from a phone: ${cap(X.input.label)}`),
+    h("div", { class: "pad", style: "display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap" },
+      h("div", { class: "box", style: "padding: 6px; flex: none" }, P.running ? svg : h("p", { class: "pad" }, "Closed: no more photos can be sent.")),
+      h("div", { style: "flex: 1 1 280px; min-width: 0" },
+        h("ol", { style: "margin: 0 0 8px; padding-left: 20px; line-height: 1.6" }, h("li", {}, "Open the phone's camera and point it at the code."),
+          h("li", {}, "Tap the link it shows. The phone must be on the same network as this computer."),
+          h("li", {}, P.parts.length ? `Fill in ${P.parts.join(", ")}, then take each photo.` : "Take the photos, or choose ones already taken."),
+          h("li", {}, "Press Done here when you have them all.")),
+        h("div", { class: "dim", style: "overflow-wrap: anywhere; font-size: 12px" }, "Address: ", P.url),
+        h("div", { class: "dim", style: "overflow-wrap: anywhere; font-size: 12px" }, "Saved in: ", P.folder))),
+    h("div", { class: "box", style: "margin: 0 8px; max-height: 180px; overflow: auto" }, P.files.length ? grid(["Received", "Size", "Time"], [...P.files].reverse().map(f => [f.name, (f.bytes / 1048576).toFixed(1) + " MB", f.time]), [1]) : h("p", { class: "pad dim", style: "margin: 0" }, "Waiting for the first photo...")),
+    h("div", { class: "pad dim", style: "font-size: 12px" }, "Only this window's code can send photos, and only while it is open. Photos travel over the local network unencrypted: don't send pictures that are private."),
+    h("div", { class: "pad", style: "display: flex; justify-content: flex-end; gap: 6px" }, btn(`Done${P.files.length ? `: use ${P.files.length} photo(s)` : ""}`, () => $("dialog").close(), { class: "b main" })));
+}
+async function finishPhone() {
+  const X = U.phone;
+  U.phone = null;
+  try {
+    const r = await api("phone-done", {});
+    if (r.folder) { U.values[X.input.name] = r.folder; U.key = ""; scan(); }
+  } catch (e) { U.error = e.message; }
+  draw(true);
 }
 
 // --------------------------------------------- choosing a folder or file

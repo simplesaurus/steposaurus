@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send photos to Steposaurus</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1a1a; background: #f0f0f0; }
+header { background: #fff; border-bottom: 1px solid #bdbdbd; padding: 12px 16px; }
+h1 { margin: 0; font-size: 18px; } header p { margin: 4px 0 0; color: #444; font-size: 15px; }
+main { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.box { background: #fff; border: 1px solid #bdbdbd; padding: 12px; }
+label { display: block; font-weight: 600; margin-bottom: 4px; }
+input[type=text] { width: 100%; height: 44px; font: inherit; border: 1px solid #8a8a8a; padding: 0 10px; }
+.b { display: block; width: 100%; height: 52px; font: inherit; font-weight: 600; border: 1px solid #084f89; background: #0a64ad; color: #fff; border-radius: 3px; }
+.b.second { background: #fdfdfd; color: #1a1a1a; border-color: #adadad; }
+.b:disabled { background: #8aa9c4; border-color: #8aa9c4; }
+.fields { display: grid; gap: 10px; margin-bottom: 12px; }
+ul { list-style: none; margin: 0; padding: 0; } li { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid #e2e2e2; font-size: 15px; }
+li:first-child { border-top: 0; } li img { width: 56px; height: 42px; object-fit: cover; background: #222; flex: none; }
+.ok { color: #1d7a34; } .error { color: #a01c14; }
+progress { width: 100%; height: 10px; }
+</style>
+</head>
+<body>
+<header><h1>Send photos to Steposaurus</h1><p id="for"></p></header>
+<main>
+  <section class="box">
+    <div class="fields" id="fields"></div>
+    <input id="pick" type="file" accept="image/*" capture="environment" hidden>
+    <input id="many" type="file" accept="image/*" multiple hidden>
+    <button class="b" id="take" type="button">Take a photo</button>
+    <p style="margin: 8px 0 0"><button class="b second" id="choose" type="button">Choose photos already taken</button></p>
+  </section>
+  <section class="box" aria-live="polite"><ul id="sent"><li class="dim">Nothing sent yet.</li></ul></section>
+</main>
+<script>
+"use strict";
+const base = location.pathname.replace(/\/$/, "");
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) if (v !== null && v !== undefined) e.setAttribute(k, v);
+  e.append(...kids.filter(k => k !== null && k !== undefined));
+  return e;
+}
+let info = { parts: [] }, first = true;
+
+async function start() {
+  try { info = await (await fetch(base + "/info")).json(); }
+  catch (e) { $("for").textContent = "This page has closed. Scan the code on the computer again."; return; }
+  $("for").textContent = "For: " + info.label.replace(/^./, c => c.toUpperCase());
+  for (const p of info.parts) {
+    const id = "f-" + p, el = h("input", { id, type: "text", inputmode: /number|plate|time|point|n$/i.test(p) ? "numeric" : "text", autocomplete: "off" });
+    $("fields").append(h("div", {}, h("label", { for: id }, p.replace(/_/g, " ").replace(/^./, c => c.toUpperCase())), el));
+  }
+  if (info.parts.length) {
+    $("fields").append(h("p", { id: "next", style: "margin: 0; color: #444; font-size: 15px" }));
+    $("fields").addEventListener("input", nextName);
+    nextName();
+  }
+}
+function nextName() {   // the name the next photo gets, as the fields stand
+  const v = values(), name = info.template.replace(/\{([A-Za-z_]\w*)[^}]*\}/g, (m, p) => v[p] || "...");
+  $("next").textContent = "The next photo is saved as " + name + ". The number counts up after each photo.";
+}
+const values = () => Object.fromEntries(info.parts.map(p => [p, $("f-" + p).value.trim()]));
+function countUp() {   // the last part that's a number goes up by one: plate 7, then plate 8
+  for (const p of [...info.parts].reverse()) {
+    const el = $("f-" + p), m = el.value.match(/^(.*?)(\d+)$/);
+    if (m) { el.value = m[1] + String(+m[2] + 1).padStart(m[2].length, "0"); nextName(); return; }
+  }
+}
+
+async function send(files) {
+  const v = values(), missing = info.parts.filter(p => !v[p]);
+  if (missing.length) { alert("Fill in " + missing.join(", ") + " first."); return; }
+  if (first) { $("sent").replaceChildren(); first = false; }
+  for (const f of files) {
+    const v = values(), bar = h("progress", { max: 1, value: 0 }), note = h("span", {}, "Sending..."), url = URL.createObjectURL(f);
+    const li = h("li", {}, h("img", { src: url, alt: "" }), h("div", { style: "flex: 1; min-width: 0" }, h("div", {}, info.parts.length ? info.parts.map(p => v[p]).join(" ") : f.name), note, bar));
+    $("sent").prepend(li);
+    const q = new URLSearchParams({ name: f.name || "photo.jpg", ...v });
+    const result = await new Promise(done => {
+      const x = new XMLHttpRequest();
+      x.open("POST", base + "/file?" + q);
+      x.upload.onprogress = e => { if (e.lengthComputable) bar.value = e.loaded / e.total; };
+      x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) {} done(x.status === 200 ? { ok: d.name } : { error: d.error || "It couldn't be sent." }); };
+      x.onerror = () => done({ error: "It couldn't be sent. Is the phone on the same network as the computer?" });
+      x.send(f);
+    });
+    bar.remove();
+    note.className = result.ok ? "ok" : "error";
+    note.textContent = result.ok ? "Sent as " + result.ok : result.error;
+    if (result.ok && info.parts.length) countUp();
+  }
+}
+$("take").onclick = () => $("pick").click();
+$("choose").onclick = () => $("many").click();
+$("pick").onchange = e => { send([...e.target.files]); e.target.value = ""; };
+$("many").onchange = e => { send([...e.target.files]); e.target.value = ""; };
+start();
+</script>
+</body>
+</html>

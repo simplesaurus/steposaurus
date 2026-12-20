@@ -58,6 +58,8 @@ class App:
         self.lock = threading.RLock()
         self.worker: subprocess.Popen | None = None
         self.stderr: list[str] = []      # the worker's, for diagnosing
+        self.phone = None                 # a PhoneUpload, while one is open
+        self.phone_input = ""
         self.token = secrets.token_urlsafe(24)
         self.sha = hashlib.sha256(self.text.encode()).hexdigest()
         allowed = self.load("allowed.json").get(self.id)
@@ -208,6 +210,37 @@ class App:
         with self.lock:
             self.s.update(items=items, columns=cols, notes=inputs.notes, scan_error="")
             self.touch()
+
+    # ---- photos from a phone
+
+    def phone_start(self, body: dict) -> dict:
+        from .phone import PhoneError, PhoneUpload
+        self.allowed()
+        name = str(body.get("input") or "")
+        spec = self.p.inputs.get(name)
+        if not isinstance(spec, dict) or not str(spec.get("type", "")).startswith("Directory"):
+            raise Problem("Photos from a phone go into a folder input.")
+        if self.phone and self.phone.running:
+            self.phone.stop()
+        stamp = time.strftime("%Y-%m-%d_%H%M%S")
+        folder = self.path.parent / "phone-photos" / f"{name}_{stamp}"
+        up = PhoneUpload(folder, spec.get("label") or name, spec.get("names"))
+        try:
+            up.start()
+        except PhoneError as e:
+            raise Problem(str(e)) from None
+        with self.lock:
+            self.phone, self.phone_input = up, name
+            self.touch()
+        return {}
+
+    def phone_stop(self, _) -> dict:
+        with self.lock:
+            up = self.phone
+            if up:
+                up.stop()
+            self.touch()
+        return {"folder": str(up.folder) if up and up.files else "", "input": self.phone_input}
 
     # ---- running
 
@@ -455,16 +488,22 @@ class App:
 
     def state(self) -> dict:
         with self.lock:
-            return json.loads(json.dumps(self.s, default=str))
+            s = json.loads(json.dumps(self.s, default=str))
+        if self.phone:
+            s["phone"] = {**self.phone.state(), "input": self.phone_input}
+            s["rev"] = f"{s['rev']}.{len(self.phone.files)}.{int(self.phone.running)}"
+        return s
 
     def close(self) -> None:
+        if self.phone:
+            self.phone.stop()
         if self.worker and self.worker.poll() is None:
             self.worker.kill()
 
 
 def handler(app: App, port: int):
     posts = {"allow": app.allow, "scan": app.scan, "run": app.run, "control": app.control,
-             "browse": app.browse, "open": app.open}
+             "browse": app.browse, "open": app.open, "phone": app.phone_start, "phone-done": app.phone_stop}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):

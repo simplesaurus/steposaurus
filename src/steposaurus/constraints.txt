@@ -67,6 +67,8 @@ scipy==1.18.1
     # via
     #   scikit-image
     #   steposaurus
+segno==1.6.6
+    # via steposaurus
 tifffile==2026.12.12
     # via
     #   scikit-image
