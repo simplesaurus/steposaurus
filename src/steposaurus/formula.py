@@ -8,7 +8,12 @@ with units carried through (so mL and µL combine, and mL and mm don't).
 - a bare name is a column: `colonies`
 - `$name` is an input or a named result: `$volume_plated`, `$curve.lowest`
   (pandas writes these `@name`; YAML won't take a value starting with `@`)
-- text in quotes is text: `label == "standard"`
+- text in quotes is text: `label == "standard"`; `""` is a blank cell
+- `column[test]` picks the rows that pass, inside a function:
+  `first(ct[target == $reference_gene])` (the reference gene's Ct, for each
+  sample with `for-each: sample`)
+- dates: `year(date)`, `month(date)`, `day(date)`, `hour(date)`, and
+  `date(when)` for the day alone
 """
 
 from __future__ import annotations
@@ -27,7 +32,8 @@ from .units import show as show_unit
 REF_PREFIX = "__ref__"
 _REF = re.compile(r"(\"[^\"]*\"|'[^']*')|\$([A-Za-z_][A-Za-z0-9_]*)")
 
-ELEMENTWISE = {"log", "log2", "log10", "exp", "sqrt", "abs", "round"}
+DATES = {"year", "month", "day", "hour", "date"}
+ELEMENTWISE = {"log", "log2", "log10", "exp", "sqrt", "abs", "round"} | DATES
 AGGREGATES = {"mean", "median", "sum", "min", "max", "std", "count", "first", "last"}
 FUNCTIONS = ELEMENTWISE | AGGREGATES
 
@@ -93,9 +99,7 @@ def _check(n: ast.AST, f: Formula) -> None:
         if n.id.startswith(REF_PREFIX):
             f.refs.add(n.id[len(REF_PREFIX):])
         else:
-            if n.id in FUNCTIONS:
-                raise FormulaError(f"{n.id} is a function: write {n.id}(...)")
-            f.columns.add(n.id)
+            f.columns.add(n.id)   # a column, even one named like a function (date, day…)
     elif isinstance(n, ast.Attribute):
         if not (isinstance(n.value, ast.Name) and n.value.id.startswith(REF_PREFIX)):
             raise FormulaError("only a named result's details can be used with a dot, like $curve.lowest")
@@ -125,9 +129,30 @@ def _check(n: ast.AST, f: Formula) -> None:
         if n.keywords or len(n.args) != 1:
             raise FormulaError(f"{n.func.id}() takes one thing, like {n.func.id}(area)")
         f.functions.add(n.func.id)
-        _check(n.args[0], f)
+        arg = n.args[0]
+        if isinstance(arg, ast.Subscript):
+            if n.func.id not in AGGREGATES:
+                raise FormulaError(f"rows can be picked with [...] only inside {', '.join(sorted(AGGREGATES))}")
+            _check_pick(arg, f)
+        else:
+            _check(arg, f)
+    elif isinstance(n, ast.Subscript):
+        if isinstance(n.slice, ast.Slice):
+            raise FormulaError("part of a text can't be cut out with [:]; for part of a date, "
+                               "use year(), month(), day(), hour() or date()")
+        raise FormulaError("column[test] picks rows, so it goes inside a function that makes one "
+                           "number of them, like first(ct[target == \"GAPDH\"]) or mean(area[day == 1])")
     else:
         raise FormulaError("only numbers, names, $inputs, arithmetic, comparisons and functions can be used")
+
+
+def _check_pick(n: ast.Subscript, f: Formula) -> None:
+    if not isinstance(n.value, ast.Name) or n.value.id.startswith(REF_PREFIX):
+        raise FormulaError("rows are picked from a column, like ct[target == \"GAPDH\"]")
+    if isinstance(n.slice, ast.Slice):
+        raise FormulaError("rows are picked with a test, like ct[target == \"GAPDH\"]")
+    f.columns.add(n.value.id)
+    _check(n.slice, f)
 
 
 # --- working it out --------------------------------------------------------
@@ -174,12 +199,15 @@ def _eval(n, cols, refs):
             if isinstance(n.op, ast.Pow):
                 if not _dimensionless(b):
                     raise FormulaError("a power must be a plain number, like ** 2")
-                exp = np.asarray(b.to(ureg.dimensionless).magnitude)
-                if exp.size != 1:
-                    raise FormulaError("a power must be one number, not a column")
-                if abs(float(exp)) > 64:
+                exp = np.asarray(b.to(ureg.dimensionless).magnitude, dtype=float)
+                if np.nanmax(np.abs(exp), initial=0) > 64:
                     raise FormulaError("powers above 64 aren't allowed")
-                return a ** float(exp)
+                if exp.size == 1:
+                    return a ** float(exp)
+                if not _dimensionless(a):   # a unit to a different power in each row has no one unit
+                    raise FormulaError("a number with a unit can only be raised to one power, not a column")
+                return Quantity(np.power(np.asarray(a.to(ureg.dimensionless).magnitude, dtype=float), exp),
+                                ureg.dimensionless)
             return {ast.Add: lambda: a + b, ast.Sub: lambda: a - b, ast.Mult: lambda: a * b,
                     ast.Div: lambda: a / b, ast.Mod: lambda: a % b}[type(n.op)]()
         except pint.errors.DimensionalityError:
@@ -207,8 +235,17 @@ def _eval(n, cols, refs):
             left = right
         return result
     if isinstance(n, ast.Call):
-        name, v = n.func.id, _eval(n.args[0], cols, refs)
-        return _function(name, v)
+        arg = n.args[0]
+        if isinstance(arg, ast.Subscript):
+            v = _eval(arg.value, cols, refs)
+            keep = _truth(_eval(arg.slice, cols, refs))
+            data = v.magnitude if isinstance(v, pint.Quantity) else v
+            data = np.atleast_1d(np.asarray(data))
+            keep = np.broadcast_to(np.atleast_1d(keep), data.shape)
+            v = Quantity(data[keep], v.units) if isinstance(v, pint.Quantity) else data[keep]
+        else:
+            v = _eval(arg, cols, refs)
+        return _function(n.func.id, v)
     raise FormulaError("that can't be worked out")
 
 
@@ -237,6 +274,14 @@ def _compare(op, a, b):
         except pint.errors.DimensionalityError:
             raise FormulaError(f"can't compare {_unit_words(a)} with {_unit_words(b)}") from None
         return ops[type(op)](np.asarray(a.magnitude), np.asarray(b.magnitude))
+    if (qa or qb) and isinstance(b if qa else a, str) and (b if qa else a) == "" and type(op) in (ast.Eq, ast.NotEq):
+        blank = np.isnan(np.asarray((a if qa else b).magnitude, dtype=float))   # a blank cell
+        return blank if type(op) is ast.Eq else ~blank
+    a_blank, b_blank = isinstance(a, str) and a == "", isinstance(b, str) and b == ""
+    if not (qa or qb) and (a_blank or b_blank) and type(op) in (ast.Eq, ast.NotEq):
+        other = np.asarray(a if b_blank else b, dtype=object)
+        blank = np.vectorize(lambda x: _missing(x) or (isinstance(x, str) and not x.strip()), otypes=[bool])(other)
+        return blank if type(op) is ast.Eq else ~blank
     if qa or qb:
         if type(op) in (ast.Eq, ast.NotEq):
             return np.full(np.shape(a.magnitude if qa else b.magnitude), type(op) is ast.NotEq)
@@ -247,6 +292,8 @@ def _compare(op, a, b):
 
 
 def _function(name, v):
+    if name in DATES:
+        return _date_part(name, v)
     if name == "count":
         data = v.magnitude if isinstance(v, pint.Quantity) else v
         arr = np.atleast_1d(np.asarray(data, dtype=object))
@@ -277,6 +324,22 @@ def _function(name, v):
     plain = np.asarray(v.to(ureg.dimensionless).magnitude, dtype=float)
     fn = {"log": np.log, "log2": np.log2, "log10": np.log10, "exp": np.exp}[name]
     return Quantity(fn(plain), ureg.dimensionless)
+
+
+def _date_part(name, v):
+    import pandas as pd
+    if isinstance(v, pint.Quantity):
+        raise FormulaError(f"{name}() needs a date, not a number")
+    arr = np.atleast_1d(np.asarray(v, dtype=object))
+    when = pd.to_datetime(pd.Series(arr), errors="coerce", format="mixed")
+    bad = [x for x, w in zip(arr, when) if pd.isna(w) and not _missing(x) and str(x).strip()]
+    if bad:
+        raise FormulaError(f"{name}() needs dates, and {bad[0]!r} isn't one")
+    if name == "date":
+        out = np.array([None if pd.isna(w) else w.strftime("%Y-%m-%d") for w in when], dtype=object)
+        return out if np.ndim(v) else out[0]
+    nums = getattr(when.dt, name).to_numpy(dtype=float, na_value=np.nan)
+    return Quantity(nums if np.ndim(v) else float(nums[0]), ureg.dimensionless)
 
 
 def _missing(x) -> bool:

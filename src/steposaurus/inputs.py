@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import details
@@ -161,9 +162,13 @@ def _sheet_table(path: Path, spec: dict, label: str, name: str = "value") -> Tab
     except Exception as e:  # a broken or unreadable sheet
         raise InputError(f"{label}: couldn't read {path.name} as a table ({e})") from None
     df.columns = [str(c).strip() for c in df.columns]
+    series = None
     if "well" not in [c.lower() for c in df.columns]:
-        grid = plate_grid(path, name)
-        if grid is not None:
+        series = time_series(df, spec.get("value") or name)
+        grid = None if series is not None else plate_grid(path, spec.get("value") or name)
+        if series is not None:
+            df = series
+        elif grid is not None:
             df = grid
     declared = spec.get("columns") or []
     names = list(declared.keys()) if isinstance(declared, dict) else list(declared)
@@ -171,7 +176,7 @@ def _sheet_table(path: Path, spec: dict, label: str, name: str = "value") -> Tab
     if missing:
         raise InputError(f"{label}: {path.name} has no column called {missing[0]} "
                          f"(it has {', '.join(map(str, df.columns))})")
-    units = {}
+    units = {"time": unit("min")} if series is not None else {}
     if isinstance(declared, dict):
         for c, u in declared.items():
             if u:
@@ -234,6 +239,53 @@ def _key(v):
 
 
 ROWS = "ABCDEFGHIJKLMNOP"
+
+
+def time_series(df: pd.DataFrame, name: str):
+    """A plate reader's kinetic run (a row per reading time, a column per
+    well, as BioTek, Tecan and BMG export them) as a row per well per time:
+    well, time (minutes) and the reading. Temperature columns are left out.
+    None if the sheet isn't laid out that way."""
+    wells = [c for c in df.columns if WELL.match(str(c).strip())]
+    if len(wells) < 2 or len(wells) < (len(df.columns) - 1) / 2:
+        return None
+    others = [c for c in df.columns if c not in wells]
+    timecol = next((c for c in others if "time" in str(c).lower()), others[0] if others else None)
+    if timecol is None:
+        return None
+    minutes = df[timecol].map(_minutes)
+    if minutes.isna().all():
+        return None
+    rows = []
+    for w in wells:
+        m = WELL.match(str(w).strip())
+        well = f"{m[1].upper()}{m[2]}"
+        for t_, v in zip(minutes, pd.to_numeric(df[w], errors="coerce")):
+            if pd.notna(t_):
+                rows.append((well, t_, v))
+    return pd.DataFrame(rows, columns=["well", "time", name])
+
+
+def _minutes(v):
+    """A reading time as minutes: 75, "1:15:00", a time or a duration."""
+    import datetime as dt
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return np.nan
+    if isinstance(v, (int, float, np.integer, np.floating)):
+        return float(v)
+    if isinstance(v, dt.time):
+        return v.hour * 60 + v.minute + v.second / 60
+    if isinstance(v, (dt.timedelta, pd.Timedelta)):
+        return pd.Timedelta(v).total_seconds() / 60
+    if isinstance(v, dt.datetime):
+        return np.nan
+    m = re.fullmatch(r"\s*(?:(\d+)\s*(?:d|days?)\s*)?(\d+):(\d\d)(?::(\d\d(?:\.\d+)?))?\s*", str(v))
+    if m:
+        return int(m[1] or 0) * 1440 + int(m[2]) * 60 + int(m[3]) + float(m[4] or 0) / 60
+    try:
+        return float(v)
+    except ValueError:
+        return np.nan
 
 
 def plate_grid(path: Path, name: str):

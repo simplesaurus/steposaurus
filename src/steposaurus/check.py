@@ -19,7 +19,7 @@ CWL_TYPES = {"boolean", "int", "long", "float", "double", "string", "enum", "Fil
 NUMBER_TYPES = {"int", "long", "float", "double"}
 FORMS = {"plate-map", "sample-sheet"}
 INPUT_KEYS = {"label", "type", "default", "format", "unit", "names", "columns", "pairs", "form",
-              "wells", "labels", "symbols", "doc", "optional"}
+              "wells", "labels", "symbols", "doc", "optional", "value"}
 MAIN_KEYS = ("action", "calculate", "summarise", "keep-only", "skip", "flag", "ask")
 FILTERS = ("keep-only", "skip", "flag")
 SHARED_KEYS = {"in", "as", "where", "for-each", "order-by"}
