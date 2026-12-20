@@ -52,7 +52,9 @@ class Server(unittest.TestCase):
             if test(s):
                 return s
             time.sleep(0.2)
-        self.fail(f"waited for {what}; state: {json.dumps(s)[:2000]}")
+        worker = self.app.worker
+        self.fail(f"waited for {what}; run: {json.dumps(s.get('run'))[:1500]}\nlog: {s.get('log')}\n"
+                  f"worker: {worker and worker.poll()}, stderr: {self.app.stderr[-30:]}")
 
     def test_locks(self):
         self.assertEqual(self.call("GET", "/api/state", token="wrong")[0], 403)

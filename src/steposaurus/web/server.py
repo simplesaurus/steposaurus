@@ -57,6 +57,7 @@ class App:
         self.groups = envs.needs(self.p)
         self.lock = threading.RLock()
         self.worker: subprocess.Popen | None = None
+        self.stderr: list[str] = []      # the worker's, for diagnosing
         self.token = secrets.token_urlsafe(24)
         self.sha = hashlib.sha256(self.text.encode()).hexdigest()
         allowed = self.load("allowed.json").get(self.id)
@@ -269,6 +270,8 @@ class App:
     def drain(self, worker) -> None:
         for line in worker.stderr:   # warnings from libraries: into the log's details
             line = line.rstrip()
+            self.stderr.append(line)
+            del self.stderr[:-200]
             if line and "Warning" not in line:
                 with self.lock:
                     self.s["log"].append([time.strftime("%H:%M:%S"), "", line[:500]])
