@@ -104,6 +104,18 @@ def _keys(skip: dict) -> dict:
     return out
 
 
+def commands():
+    """The page's commands, read from a copy of the stdin pipe, with nothing on
+    standard input itself. On Windows, loading a DLL (numpy, scipy) asks what
+    the standard handles are, and that waits for any read pending on the
+    stdin pipe: reading it while a run imports would hang the run."""
+    fd = os.dup(0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    return open(fd, encoding="utf-8")
+
+
 def main() -> None:
     debug = os.environ.get("STEPOSAURUS_WORKER_DEBUG")
     if debug:   # where every thread is, after this many seconds: for a run that hangs
@@ -112,7 +124,7 @@ def main() -> None:
     emit("hello", pid=os.getpid())
     events = PageEvents()
     worker = None
-    for line in sys.stdin:
+    for line in commands():
         try:
             c = json.loads(line)
         except ValueError:
