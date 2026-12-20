@@ -62,5 +62,21 @@ outputs:
     type: File
     label: the report
     outputBinding: {glob: report.html}
+  report_json:
+    type: File
+    label: the report's numbers
+    outputBinding: {glob: report.json}
+
+# Columns a step gets from the app's results, for filters and formulas: each is
+# read from a JSON output, at a path of keys.
+stego:columns:
+  reads_before:
+    output: report_json
+    path: summary.before_filtering.total_reads
+    label: reads before trimming
+  reads_after:
+    output: report_json
+    path: summary.after_filtering.total_reads
+    label: reads left after trimming
 
 s:license: https://spdx.org/licenses/MIT

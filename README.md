@@ -6,8 +6,10 @@ to say where the file is.
 
 **Status: early.** The runner finds and reads a pipeline file on Windows,
 macOS and Linux. The `steposaurus` package (in `src/`) reads and checks
-pipelines in the decided format and works out formula and filter steps, with
-units; running whole pipelines from the copy line isn't wired up yet.
+pipelines in the decided format and runs them from a terminal: inputs become a table (file name
+parts as columns, joined with a sample sheet), formula, filter and app steps
+run in order, and each run gets a results folder. The copy line and the
+browser page don't use it yet.
 
 ## How it works
 
@@ -39,7 +41,15 @@ Prompt or the Win+R box.
   `inputs`, `step` and `results` blocks; `check.py` lists its problems;
   `formula.py` and `units.py` work out formulas with units; `table.py` runs
   calculate, summarise, keep-only, skip and flag; `apps.py` reads app files
-  as actions. `uv run steposaurus check FILE.md --apps apps` checks a file.
+  as actions; `inputs.py` turns the person's inputs into values and a table;
+`install.py` gets apps ready (pixi, uvx, downloads); `run.py` runs the steps
+and writes the results folder (saved files, `left-out.csv`, `run.json`, and
+`pipeline.txt`, a copy of the file as run).
+
+```
+uv run steposaurus check FILE.md --apps apps
+uv run steposaurus run FILE.md --apps apps -i reads=path/to/folder -i shortest=30
+```
 - `tests/pipelines/`: the five test pipelines, which must pass the check
 
 - `site/`: served by GitHub Pages at https://simplesaurus.github.io/steposaurus/

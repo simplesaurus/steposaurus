@@ -46,6 +46,8 @@ jobs:
         run: |
           uv run --locked --python 3.12 steposaurus check tests/pipelines/*.md
           uv run --locked --python 3.12 steposaurus check tests/pipelines/sequencing-reads.md --apps apps
+      - name: The sequencing pipeline runs with the real fastp
+        run: uv run --locked --python 3.12 python tests/real/trim_reads.py
       - name: Serve the site
         run: (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) && sleep 2
       - name: Save the example pipeline in Documents

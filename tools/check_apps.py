@@ -71,6 +71,17 @@ def problems(path, doc, seen_actions):
         if not test.get("expect"):
             say("stego:test needs expect: the outputs a working run makes")
 
+    cols = doc.get("stego:columns")
+    if cols is not None:
+        outs = doc.get("outputs") or {}
+        out_names = set(outs) if isinstance(outs, dict) else {o.get("id") for o in outs}
+        if not isinstance(cols, dict):
+            say("stego:columns should map each column's name to {output, path, label}")
+        else:
+            for col, spec in cols.items():
+                if not isinstance(spec, dict) or spec.get("output") not in out_names or not spec.get("path"):
+                    say(f"stego:columns {col}: needs output (one of the outputs) and path (keys joined by .)")
+
     for section in ("requirements",):
         reqs = doc.get(section) or {}
         names = set(reqs) if isinstance(reqs, dict) else {r.get("class") for r in reqs}
