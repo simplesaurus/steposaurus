@@ -38,8 +38,10 @@ Prompt or the Win+R box.
   (`run.sh`, `run.ps1`, `runner.py`, and a landing page)
 - `examples/example-pipeline.md`: a pipeline file as a user gets it
 - `apps/`: app integrations, one CWL file per app ([how to add one](apps/README.md))
-- `tools/check_apps.py`: checks app files beyond what CWL checks
+- `tools/`: `check_apps.py` (app files beyond what CWL checks), `test_apps.py` (installs and runs each app's test), `plan_tests.py` (what a CI run needs to test)
+- `site/stego_cwl.py`: builds an app's command line from its CWL file
 - `tests/`: unit tests for the runner's search
+- `.github/workflows/check-pack.yml`: the app pipeline, reusable by lab packs
 - `.github/workflows/test.yml`: runs the copy line itself on Windows
   (PowerShell and Command Prompt), macOS and Linux, from a clean machine
 

@@ -1,0 +1,105 @@
+name: Check apps
+
+# Checks and tests the apps in a pack: Steposaurus's own, or a lab's (public or
+# private). A lab pack uses it with one small file; see apps/README.md.
+#
+# Kept cheap, because private repositories pay for minutes:
+# - every app file is checked (seconds, one Linux job);
+# - only apps whose files changed are installed and run, unless `all`;
+# - only on the systems asked for (Linux unless the pack says otherwise:
+#   a macOS minute costs about ten Linux ones), and only those the app installs on;
+# - one job per system, each with a time limit.
+
+on:
+  workflow_call:
+    inputs:
+      systems:
+        description: "Systems to run apps on: any of linux, windows, mac, comma-separated"
+        type: string
+        default: linux
+      all:
+        description: "Run every app, not only the changed ones"
+        type: boolean
+        default: false
+      steposaurus-ref:
+        description: "Version of the Steposaurus checking tools"
+        type: string
+        default: main
+      timeout-minutes:
+        type: number
+        default: 15
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        with:
+          repository: simplesaurus/steposaurus
+          ref: ${{ inputs.steposaurus-ref }}
+          path: .steposaurus-tools
+      - uses: astral-sh/setup-uv@v7
+      - name: Valid CWL
+        run: |
+          shopt -s nullglob
+          for f in apps/*.cwl; do
+            uvx --from cwltool cwltool --validate "$f" >/dev/null 2>log.txt && echo "$f: valid CWL" || { cat log.txt; exit 1; }
+          done
+      - name: Steposaurus fields
+        run: |
+          shopt -s nullglob; files=(apps/*.cwl)
+          [ ${#files[@]} -eq 0 ] || uvx --with pyyaml python .steposaurus-tools/tools/check_apps.py "${files[@]}"
+      - name: Build each test's command line
+        run: |
+          shopt -s nullglob; files=(apps/*.cwl)
+          [ ${#files[@]} -eq 0 ] || uvx --with pyyaml python .steposaurus-tools/tools/test_apps.py --dry-run "${files[@]}"
+      - name: Decide what to run
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          ALL: ${{ inputs.all || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          plan=$(uvx --with pyyaml python .steposaurus-tools/tools/plan_tests.py --pack . \
+            --systems "${{ inputs.systems }}" --base "$BASE" $([ "$ALL" = true ] && echo --all))
+          echo "$plan"
+          echo "apps=$(echo "$plan" | jq -c .apps)" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(echo "$plan" | jq -c .matrix)" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: check
+    if: needs.check.outputs.apps != '[]'
+    name: run (${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: simplesaurus/steposaurus
+          ref: ${{ inputs.steposaurus-ref }}
+          path: .steposaurus-tools
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/*.cwl
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          run-install: false
+      - name: Install and run each app's test
+        shell: bash
+        env:
+          APPS: ${{ needs.check.outputs.apps }}
+        run: |
+          mapfile -t files < <(echo "$APPS" | jq -r '.[]')
+          uvx --with pyyaml python .steposaurus-tools/tools/test_apps.py --system-installs "${files[@]}"

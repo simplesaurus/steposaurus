@@ -54,6 +54,18 @@ def problems(path, doc, seen_phrases):
             if not set(systems) <= SYSTEMS:
                 say(f"stego:install entry {i}: system must be among {', '.join(sorted(SYSTEMS))}")
 
+    test = doc.get("stego:test")
+    if not isinstance(test, dict) or not isinstance(test.get("job"), dict):
+        say("needs a stego:test with a job (its inputs), so CI can install and run it")
+    else:
+        outs = doc.get("outputs") or {}
+        names = set(outs) if isinstance(outs, dict) else {o.get("id") for o in outs}
+        for name in test.get("expect") or []:
+            if name not in names:
+                say(f"stego:test expects {name!r}, which isn't one of the outputs")
+        if not test.get("expect"):
+            say("stego:test needs expect: the outputs a working run makes")
+
     for section in ("requirements",):
         reqs = doc.get(section) or {}
         names = set(reqs) if isinstance(reqs, dict) else {r.get("class") for r in reqs}

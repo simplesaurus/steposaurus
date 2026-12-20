@@ -31,3 +31,22 @@ jobs:
           path: site
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # What people's copy lines download must be what's in the repository.
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: The live site serves this commit's files
+        run: |
+          base=https://simplesaurus.github.io/steposaurus
+          for f in site/*; do
+            name=${f#site/}
+            for try in 1 2 3 4 5 6; do
+              curl -fsSL "$base/$name?nocache=$GITHUB_SHA" -o served && cmp -s served "$f" && break
+              sleep 20
+            done
+            cmp "$f" served && echo "$name: matches" || { echo "$name: the live copy differs from the repository"; exit 1; }
+          done

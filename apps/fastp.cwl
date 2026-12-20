@@ -22,6 +22,13 @@ stego:install:
     system: [linux, mac]
 stego:find:
   version: [fastp, --version]
+# Run by tools/test_apps.py on every system the app installs on. The job is a
+# CWL job object; paths are relative to this file.
+stego:test:
+  job:
+    reads: {class: File, path: tests/fastp/reads.fastq}
+    shortest: 20
+  expect: [trimmed, report]
 
 hints:
   SoftwareRequirement:
