@@ -35,7 +35,7 @@ from .check import SHARED_KEYS, check
 from .cwl import CWLError, collect_outputs, command_line
 from .inputs import resolve
 from .packs import describe as describe_pack, read as read_packs
-from .secrets_store import SHOWN, hide, secret_names
+from .secrets_store import SHOWN, hide, hide_json, secret_names
 from .pipeline import Pipeline
 from .table import Table, calculate, filter_rows, summarise
 from .units import Quantity, show, ureg
@@ -89,6 +89,7 @@ def run_pipeline(p: Pipeline, given: dict, apps: dict[str, App], out_root: Path 
         "inputs": {k: (SHOWN if k in secret_names(p.inputs) else _plain(v)) for k, v in inputs.values.items()},
         "notes": inputs.notes, "steps": [],
         **({"packs": [describe_pack(k) for k in read_packs(p.packs)]} if p.packs else {}),
+        **({"_hidden": hidden} if hidden else {}),   # taken out before run.json is written
     }
     if operator:
         record["operator"] = operator
@@ -397,6 +398,11 @@ def _finish(folder: Path, record: dict, current: Table, named: dict, p: Pipeline
         pd.DataFrame(rows).drop(columns=["file"], errors="ignore").to_csv(folder / "left-out.csv", index=False)
         saved.append("left-out.csv")
     record["finished"] = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    hidden = record.pop("_hidden", [])
+    if hidden:   # a secret given to a step setting is in the step's recorded settings: hide it everywhere
+        scrubbed = json.loads(hide_json(json.dumps(record, default=str), hidden))
+        record.clear()
+        record.update(scrubbed)
     saved += _report(folder, record, current, named, p, saved, failed, log)
     record["saved"] = saved
     record["left_out"] = len(current.left_out)

@@ -135,3 +135,11 @@ def hide(text: str, values) -> str:
         if v and len(v) >= 4:
             text = text.replace(v, SHOWN)
     return text
+
+
+def hide_json(text: str, values) -> str:
+    """JSON text with every secret value in its strings replaced by (secret)."""
+    for v in values:
+        if v and len(v) >= 4:
+            text = text.replace(json.dumps(v)[1:-1], SHOWN)
+    return text

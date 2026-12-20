@@ -138,6 +138,11 @@ class Packs(unittest.TestCase):
         self.assertEqual([x for x in check(p, actions) if x.severity == "error"], [])
         r = run_pipeline(p, {"pack_token": "right"}, load(folders), self.tmp / "out")
         self.assertEqual(r.named["hello"].df["greeting"].iloc[0], "hello pack")
+        # A secret given to a step setting isn't in the step's recorded settings.
+        p2 = self.pipeline(PIPE.replace("who: pack", "who: $pack_token"))
+        r2 = run_pipeline(p2, {"pack_token": "right-token"}, load(folders), self.tmp / "out2")
+        self.assertEqual(r2.named["hello"].df["greeting"].iloc[0], "hello right-token")
+        self.assertNotIn("right-token", (Path(r2.folder) / "run.json").read_text())
         record = json.loads((Path(r.folder) / "run.json").read_text())
         self.assertEqual(record["packs"][0]["commit"], "0123456789abcdef0123456789abcdef01234567")
         self.assertNotIn("right", json.dumps(record))
