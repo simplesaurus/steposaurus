@@ -1,0 +1,78 @@
+site_name: Steposaurus
+site_description: Lab pipelines written as Markdown, run by pasting one line.
+site_url: https://simplesaurus.github.io/steposaurus/docs/
+repo_url: https://github.com/simplesaurus/steposaurus
+edit_uri: edit/main/docs/
+copyright: GPL-3.0 · Part of Simplesaurus
+docs_dir: docs
+site_dir: site/docs
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.footer
+    - search.suggest
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: blue
+      toggle: { icon: material/brightness-7, name: Dark }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: light blue
+      toggle: { icon: material/brightness-4, name: Light }
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed: { alternate_style: true }
+  - pymdownx.keys
+
+nav:
+  - Home: index.md
+  - Start here:
+      - Run your first pipeline: tutorials/first-run.md
+      - Write your first pipeline: tutorials/first-pipeline.md
+  - How to:
+      - Run a pipeline you were sent: how-to/run-a-pipeline.md
+      - Send photos from your phone: how-to/photos-from-phone.md
+      - Leave items out, or deal with one that fails: how-to/leave-out.md
+      - Make a report of each run: how-to/report.md
+      - Do a step in Python: how-to/python-step.md
+      - Share a pipeline: how-to/share.md
+      - Fix a problem: how-to/problems.md
+  - Examples:
+      - All examples: examples/index.md
+      - ELISA: examples/elisa.md
+      - Colony counts: examples/colonies.md
+      - Wound healing: examples/wound-healing.md
+      - Photos for the web: examples/photos-for-the-web.md
+      - Sequencing reads: examples/sequencing-reads.md
+      - qPCR: examples/qpcr.md
+      - Growth curves: examples/growth-curves.md
+      - Nuclei: examples/nuclei.md
+      - Field temperatures: examples/field-temperatures.md
+      - Cover palette: examples/cover-palette.md
+  - Reference:
+      - The pipeline file: reference/pipeline-file.md
+      - Inputs: reference/inputs.md
+      - Steps: reference/steps.md
+      - Formulas: reference/formulas.md
+      - Actions: reference/actions.md
+      - Results and reports: reference/results.md
+      - Command line: reference/command-line.md
+  - How it works:
+      - What happens when you paste the line: explanation/how-it-works.md
+      - What's kept on your computer: explanation/storage.md
+      - Safety: explanation/safety.md

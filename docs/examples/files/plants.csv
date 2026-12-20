@@ -1,0 +1,13 @@
+plant,treatment,start,end
+P01,control,4.1,9.8
+P02,control,3.8,9.1
+P03,control,4.4,10.2
+P04,control,3.9,9.5
+P05,fertiliser,4.0,12.6
+P06,fertiliser,4.3,13.1
+P07,fertiliser,3.7,11.9
+P08,fertiliser,4.1,12.8
+P09,shade,4.2,
+P10,shade,3.9,6.8
+P11,shade,4.0,7.2
+P12,shade,4.3,7.0
