@@ -1,5 +1,21 @@
 # Colour palette of a poster or book cover
 
+> **To run this pipeline**, copy the line for your computer, paste it into the window named below, and press Enter. You don't need to install anything first.
+>
+> **Windows**: open the Start menu, type `PowerShell`, open it, and paste:
+>
+> ```
+> powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://simplesaurus.github.io/steposaurus/run.ps1 | iex; steposaurus m8cxfywdds"
+> ```
+>
+> **Mac**: open the *Terminal* app (Applications → Utilities). **Linux**: open a terminal. Then paste:
+>
+> ```
+> (curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh ) | sh -s -- m8cxfywdds
+> ```
+>
+> The first run sets things up and takes about a minute. Keep this file saved on the computer; the command finds it by itself.
+
 Finds the poster, book cover or other rectangle in each photo, straightens it
 as if it had been photographed head on, and works out its main colours.
 
