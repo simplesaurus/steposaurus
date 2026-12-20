@@ -109,6 +109,11 @@ jobs:
       - name: Set up as a new member would, then check the setup
         if: inputs.check-setup
         shell: bash
+        # As on a new member's computer: no pixi yet, so setup fetches its own.
+        env:
+          STEPOSAURUS_HOME: ${{ runner.temp }}/steposaurus-home
         run: |
+          PATH=$(echo "$PATH" | tr ':' '\n' | grep -v -i pixi | paste -sd: -)
+          ! command -v pixi
           uv run .steposaurus-tools/tools/setup.py . --yes
           uv run .steposaurus-tools/tools/setup.py . --check --deep

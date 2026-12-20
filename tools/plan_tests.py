@@ -52,6 +52,11 @@ def main():
 
     wanted = [s.strip() for s in a.systems.split(",") if s.strip() in RUNNER]
     changed = None if a.all else changed_files(a.pack, a.base)
+    # In Steposaurus's own repository, a change to the testing tools or the CWL
+    # code can affect any app: test them all.
+    if changed is not None and any(
+            c.is_relative_to((a.pack / "tools").resolve()) or c.name == "stego_cwl.py" for c in changed):
+        changed = None
     apps, needed = [], set()
     for f in sorted((a.pack / "apps").glob("*.cwl")):
         test_dir = (f.parent / "tests" / f.stem).resolve()

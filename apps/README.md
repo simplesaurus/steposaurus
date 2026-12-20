@@ -81,6 +81,34 @@ stego:test:
 Keep the input tiny (kilobytes, seconds to run): it runs on every change to
 the app, on every system.
 
+## Setting up a computer from the app files
+
+The app files say exactly what to install, so they also set up a computer for
+someone working on the pack (a new lab member, a new analyst), in one command
+from the pack's folder:
+
+```
+uv run tools/setup.py            # from a Steposaurus checkout: the path to it
+```
+
+Conda and pip packages go into one environment for the pack (`pixi.toml`
+and `pixi.lock`, pinned to the versions the app files give; commit both so
+everyone gets the same); downloads are fetched and checked; installs for
+the whole computer (winget, Homebrew) are asked about first; guided ones
+are listed for a person to do. `pixi shell` then opens a terminal with
+everything, and editors can use its Python.
+
+**Checking a computer is set up:**
+
+```
+uv run tools/setup.py --check          # installed, at the pinned versions?
+uv run tools/setup.py --check --deep   # and does each app's own test pass here?
+```
+
+It changes nothing, and exits with 1 if anything is wrong, so it can run at
+login, before a run, or in CI. Pass `check-setup: true` to the pipeline below
+to have CI set up every app as a new member would and then check it.
+
 ## Testing a lab pack automatically
 
 A lab pack (public or private) gets the same checks as this repository by
