@@ -100,5 +100,6 @@ jobs:
       systems: linux,windows,mac
       # This commit's checking tools, so a change to them is tested by itself.
       steposaurus-ref: ${{ github.sha }}
+      check-setup: true
       # A change to the tools or the CWL code can affect any app: run them all.
       all: ${{ contains(join(github.event.commits.*.modified, ' '), 'tools/') || contains(join(github.event.commits.*.modified, ' '), 'stego_cwl.py') || contains(join(github.event.commits.*.added, ' '), 'tools/') }}

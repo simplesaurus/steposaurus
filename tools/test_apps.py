@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import platform
 import shutil
@@ -104,7 +105,7 @@ def prefix_for(tool, way, system_installs):
     return None, "no install method this tester knows"
 
 
-def test_app(path: Path, system_installs: bool, dry_run: bool):
+def test_app(path: Path, system_installs: bool, dry_run: bool, env_prefix: list | None = None):
     tool = yaml.safe_load(path.read_text(encoding="utf-8"))
     test = tool.get("stego:test")
     if not test:
@@ -122,7 +123,10 @@ def test_app(path: Path, system_installs: bool, dry_run: bool):
             return "fail", f"can't build the command: {e}"
         if dry_run:
             return "ok", "would run: " + " ".join(cmd)
-        prefix, extra = prefix_for(tool, way, system_installs)
+        if env_prefix is not None:  # already installed (setup.py --check --deep)
+            prefix, extra = env_prefix, None
+        else:
+            prefix, extra = prefix_for(tool, way, system_installs)
         if prefix is None:
             return "skip", extra
         if isinstance(extra, Path):  # a download: run the command from inside it
@@ -146,10 +150,13 @@ def test_app(path: Path, system_installs: bool, dry_run: bool):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("apps", nargs="+", type=Path)
+    ap.add_argument("apps", nargs="*", type=Path)
+    ap.add_argument("--apps-json", help="the apps as a JSON list (as CI's planner gives them)")
     ap.add_argument("--system-installs", action="store_true", help="allow winget and Homebrew installs")
     ap.add_argument("--dry-run", action="store_true", help="only build each command line")
     a = ap.parse_args()
+    if a.apps_json:
+        a.apps += [Path(p) for p in json.loads(a.apps_json)]
     failed = 0
     for p in a.apps:
         print(f"{p} ({SYSTEM})", flush=True)

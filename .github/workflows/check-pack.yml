@@ -28,6 +28,10 @@ on:
       timeout-minutes:
         type: number
         default: 15
+      check-setup:
+        description: "Also set up every app as a new member would (tools/setup.py), then check the setup (--check --deep)"
+        type: boolean
+        default: false
 
 jobs:
   check:
@@ -101,5 +105,10 @@ jobs:
         env:
           APPS: ${{ needs.check.outputs.apps }}
         run: |
-          mapfile -t files < <(echo "$APPS" | jq -r '.[]')
-          uvx --with pyyaml python .steposaurus-tools/tools/test_apps.py --system-installs "${files[@]}"
+          uvx --with pyyaml python .steposaurus-tools/tools/test_apps.py --system-installs --apps-json "$APPS"
+      - name: Set up as a new member would, then check the setup
+        if: inputs.check-setup
+        shell: bash
+        run: |
+          uv run .steposaurus-tools/tools/setup.py . --yes
+          uv run .steposaurus-tools/tools/setup.py . --check --deep
