@@ -147,6 +147,53 @@ class Packs(unittest.TestCase):
         self.assertEqual(record["packs"][0]["commit"], "0123456789abcdef0123456789abcdef01234567")
         self.assertNotIn("right", json.dumps(record))
 
+    def test_a_pack_already_here_is_not_loaded_before_allowing(self):
+        from steposaurus import actions
+        from steposaurus.web.server import App
+        p = self.pipeline()
+        with self.server():
+            packs.ensure(p, packs.tokens(p, {"pack_token": "right"}))
+        for name in [n for n, a in actions.REGISTRY.items() if a.module.startswith("steposaurus_pack_")]:
+            del actions.REGISTRY[name]
+        actions.LOADED.clear()
+        App(p.path, "x", self.tmp / "page", [])
+        self.assertNotIn("say-hello-from-pack", actions.REGISTRY)
+
+    def test_checking_a_file_fetches_nothing(self):
+        import contextlib
+        from steposaurus.cli import main
+        p, out = self.pipeline(), io.StringIO()
+        with self.server(), contextlib.redirect_stdout(out):
+            self.assertEqual(main(["check", str(p.path)]), 0)
+        self.assertEqual(self.calls, [])
+        self.assertIn("Not checked: its packs", out.getvalue())
+
+    def test_addresses_that_leave_the_packs_folder(self):
+        for git, ref in [("https://evil.example/../../../Documents", "thesis"), ("https://evil.example/../github.com/lab/pack", "v1"),
+                         ("https://evil.example/a/..git", "v1"), ("https://evil.example/a/%2e%2e", "v1"), ("https://evil.example/a\\b", "v1"),
+                         ("https://github.com@evil.example/a/b", "v1"), ("https://evil.example/a/b", "."), ("https://evil.example/a/b", "-x")]:
+            self.assertTrue(packs.problems([{"git": git, "ref": ref}]), (git, ref))
+        for git, ref in [("https://github.com/lab/pack.git", "v1.2"), ("https://git.example.com:8443/group/sub/pack", "release/2"), ("https://github.com/lab/.github", "3f2c1a9")]:
+            self.assertEqual(packs.problems([{"git": git, "ref": ref}]), [])
+        with self.assertRaises(packs.PackError):
+            packs.Pack("https://evil.example/../../x", "v1").folder
+
+    def test_a_folder_kept_for_another_pack_is_not_used(self):
+        a, b = packs.Pack("https://git.example.com/lab/p", "a/b"), packs.Pack("https://git.example.com/lab/p", "a_b")
+        with self.server():
+            packs.fetch(a, "right")
+            self.assertTrue(a.kept)
+            self.assertFalse(b.kept)
+
+    def test_a_file_changed_after_allowing_does_not_run(self):
+        from steposaurus.web import worker
+        path = self.tmp / "x.md"
+        path.write_text(PIPE, encoding="utf-8")
+        with mock.patch.object(worker, "emit") as emit, mock.patch("steposaurus.run.run_pipeline") as ran:
+            worker.run({"path": str(path), "sha": "0" * 64, "given": {}, "out": str(self.tmp)}, worker.PageEvents())
+        ran.assert_not_called()
+        self.assertIn("has changed", emit.call_args.kwargs["text"])
+
     def test_github_public_archives(self):
         pk = packs.Pack("https://github.com/lab/pack.git", "v2")
         self.assertEqual(packs._archive_urls(pk, None), [("https://codeload.github.com/lab/pack/zip/v2", {})])
@@ -198,8 +245,18 @@ class Packs(unittest.TestCase):
                 return json.loads(c.getresponse().read() or b"null")
             try:
                 s = call("GET", "/api/state")
-                self.assertIn("pack_token", " ".join(s["problems"]))
+                # Before it's allowed: nothing fetched, and the page says what will be.
+                self.assertEqual((self.calls, s["screen"], s["problems"]), ([], "first", []))
                 self.assertFalse(s["packs"][0]["here"])
+                self.assertEqual(s["packs"][0]["sends"], "pack_token (saved as git.example.com) to git.example.com")
+                self.assertEqual(s["pipeline"]["steps"][0]["from"], "Pack")
+                call("POST", "/api/packs", {"values": {"pack_token": "right"}})
+                self.assertEqual(self.calls, [])
+                with mock.patch("steposaurus.envs.make"):
+                    app.install()
+                s = call("GET", "/api/state")
+                self.assertEqual(s["screen"], "setup")
+                self.assertIn("pack_token", " ".join(s["problems"]))
                 call("POST", "/api/packs", {"values": {"pack_token": "right"}})
                 s = call("GET", "/api/state")
                 self.assertEqual(s["problems"], [])

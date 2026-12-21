@@ -39,6 +39,7 @@ from .secrets_store import home
 
 MARK = ".steposaurus-pack.json"
 REF = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+PART = re.compile(r"^[A-Za-z0-9._~-]+$")      # one part of a repository's path
 
 
 class PackError(Exception):
@@ -63,7 +64,21 @@ class Pack:
     @property
     def folder(self) -> Path:
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", self.ref)
-        return home() / "packs" / self.host / self.repo / safe
+        parts = [self.host, *self.repo.split("/"), safe]
+        # The folder is replaced when a pack is fetched, so it must never be
+        # one outside the packs folder (`problems` says so first).
+        if not all(PART.match(x) and x.strip(".") for x in parts):
+            raise PackError(f"{self.git} at {self.ref} isn't a pack's address")
+        return (home() / "packs").joinpath(*parts)
+
+    @property
+    def kept(self) -> dict:
+        """What was fetched into its folder, if that was this pack ({} if not)."""
+        try:
+            info = json.loads((self.folder / MARK).read_text())
+        except (OSError, ValueError):
+            return {}
+        return info if isinstance(info, dict) and (info.get("git"), info.get("ref")) == (self.git, self.ref) else {}
 
     @property
     def apps(self) -> Path:
@@ -87,9 +102,12 @@ def problems(entries) -> list[str]:
         u = urllib.parse.urlsplit(str(e["git"]))
         if u.scheme != "https" or not u.hostname or not u.path.strip("/"):
             out.append(f"packs: pack {n}: git should be an https address, like https://github.com/lab/pack")
+        elif "@" in u.netloc or not all(PART.match(x) and x.strip(".") for x in [u.hostname, *Pack(str(e["git"]), "").repo.split("/")]):
+            out.append(f"packs: pack {n}: {e['git']!r} isn't a plain repository address, like https://github.com/lab/pack")
         if not e.get("ref"):
             out.append(f"packs: pack {n} needs ref: a tag or commit, so it runs the same code each time")
-        elif not REF.match(str(e["ref"])) or ".." in str(e["ref"]):
+        elif not REF.match(str(e["ref"])) or ".." in str(e["ref"]) \
+                or str(e["ref"]).startswith("-") or not str(e["ref"]).strip("./"):
             out.append(f"packs: pack {n}: {e['ref']!r} isn't a tag or commit")
     return out
 
@@ -163,7 +181,7 @@ def _by_git(pack: Pack, dest: Path) -> str:
 
 def fetch(pack: Pack, token: str | None = None) -> Path:
     """The pack's folder, fetched if it isn't here yet."""
-    if (pack.folder / MARK).is_file():
+    if pack.kept:
         return pack.folder
     pack.folder.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=".fetch-", dir=pack.folder.parent))
@@ -203,10 +221,7 @@ def fetch(pack: Pack, token: str | None = None) -> Path:
 
 
 def describe(pack: Pack) -> dict:
-    try:
-        info = json.loads((pack.folder / MARK).read_text())
-    except (OSError, ValueError):
-        info = {}
+    info = pack.kept
     return {"git": pack.git, "ref": pack.ref, "commit": info.get("commit", ""), "here": bool(info)}
 
 
@@ -227,7 +242,8 @@ def tokens(p, given: dict | None = None):
 
 
 def ensure(p, token_for=lambda name: None) -> tuple[list[Path], list[str]]:
-    """Every pack the pipeline names, fetched: (their apps folders, why any couldn't be had).
+    """Every pack the pipeline names, fetched, and its Python run (only once
+    the person has allowed the pipeline, or asked for it by a command): (their apps folders, why any couldn't be had).
     token_for(name) gives a secret input's value, for a private pack."""
     folders, why = [], []
     for pack in read(p.packs):

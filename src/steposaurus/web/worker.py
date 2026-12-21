@@ -7,6 +7,7 @@ answer); events leave on standard output, one JSON object a line.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -79,13 +80,17 @@ def run(job: dict, events: PageEvents) -> None:
     from ..actions import load_pack
     from ..apps import load
     from ..inputs import InputError
-    from ..pipeline import read
+    from ..pipeline import parse
     from ..run import run_pipeline
     log("Starting")
     try:
+        # What runs is what was allowed: the file may have changed since.
+        text = Path(job["path"]).read_text(encoding="utf-8")
+        if hashlib.sha256(text.encode()).hexdigest() != job["sha"]:
+            raise RunError("The pipeline file has changed since this page opened. Close the page and open the pipeline again.")
         for folder in job.get("apps", []):
             load_pack(folder)
-        p = read(job["path"])
+        p = parse(text, Path(job["path"]))
         skip = {k: v for k, v in (job.get("skip") or {}).items()}
         r = run_pipeline(p, job["given"], load(job.get("apps", [])), log=log, events=events,
                          skip_rows=_keys(skip), folder=Path(job["out"]), operator=job.get("operator") or "")

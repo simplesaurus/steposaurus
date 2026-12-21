@@ -36,7 +36,7 @@ from ..check import check
 from .. import secrets_store
 from ..inputs import InputError, resolve
 from ..install import home as default_home
-from ..pipeline import read
+from ..pipeline import parse
 from ..run import _items, new_folder
 
 HERE = Path(__file__).resolve().parent
@@ -54,10 +54,16 @@ class App:
         for folder in self.apps:
             load_pack(folder)
         self.text = self.path.read_text(encoding="utf-8")
-        self.p = read(self.path)
+        self.sha = hashlib.sha256(self.text.encode()).hexdigest()
+        self.p = parse(self.text, self.path)      # the text the fingerprint is of
         self.given_apps = list(self.apps)
         self.pack_problems: list[str] = []
-        self.get_packs_now()
+        allowed = self.load("allowed.json").get(self.id)
+        # Fetching a pack can send a token, and loading it runs its Python, so
+        # neither happens before this very file has been allowed.
+        self.packs_wait = bool(self.p.packs) and allowed != self.sha
+        if not self.packs_wait:
+            self.get_packs_now()
         self.actions = catalogue(load(self.apps))
         self.groups = envs.needs(self.p)
         self.lock = threading.RLock()
@@ -67,12 +73,9 @@ class App:
         self.phone = None                 # a PhoneUpload, while one is open
         self.phone_input = ""
         self.token = secrets.token_urlsafe(24)
-        self.sha = hashlib.sha256(self.text.encode()).hexdigest()
         # Secrets belong to the id in the file's copy lines, as the run process finds them.
         self.secret_scope = secrets_store.pipeline_id(self.text, self.path.stem)
-        allowed = self.load("allowed.json").get(self.id)
-        self.problems = self.pack_problems + [str(x) for x in check(self.p, self.actions) if x.severity == "error"
-                                              and not (self.pack_problems and "no action called" in x.message)]
+        self.problems = self.find_problems()
         self.s: dict = {
             "rev": 0, "screen": "setup" if allowed == self.sha and envs.ready(self.groups) else "first",
             "changed": bool(allowed and allowed != self.sha), "installing": "", "error": "",
@@ -93,6 +96,12 @@ class App:
         except Exception:
             return ""
 
+    def find_problems(self) -> list[str]:
+        """What stops it running. While its packs aren't here, their actions
+        aren't known, so an unknown action isn't a problem of its own."""
+        return self.pack_problems + [str(x) for x in check(self.p, self.actions) if x.severity == "error"
+                                     and not ((self.pack_problems or self.packs_wait) and "no action called" in x.message)]
+
     def describe(self) -> dict:
         steps = []
         for b in self.p.steps:
@@ -106,6 +115,7 @@ class App:
                           if k not in ("action", "as", "in")]
                 from ..actions import REGISTRY
                 source = ("App file" if d["action"] in {n for n in load(self.apps)}
+                          else "Pack" if self.p.packs and d["action"] not in self.actions
                           else "Pack" if REGISTRY.get(d["action"]) and REGISTRY[d["action"]].module.startswith("steposaurus_pack_")
                           else "Steposaurus actions")
             if "python" in d:
@@ -174,16 +184,31 @@ class App:
 
     def pack_list(self) -> list[dict]:
         from .. import packs
-        return [packs.describe(k) for k in packs.read(self.p.packs)]
+        out = []
+        for k in packs.read(self.p.packs):
+            spec = self.p.inputs.get(k.token) if k.token else None
+            spec = spec if isinstance(spec, dict) else {}
+            # Which secret goes to the pack's server, so the person sees it before allowing it.
+            kept = f"environment variable {spec['env']}" if spec.get("env") else \
+                f"saved as {spec['key']}" if spec.get("key") else "typed on this page"
+            out.append({**packs.describe(k), "sends": f"{k.token} ({kept}) to {k.host}" if k.token else ""})
+        return out
 
     def get_packs(self, body: dict) -> None:
         """Fetch the packs again, with any secret typed on the page (a private pack's token)."""
+        self.allowed()
         values = body.get("values") or {}
         with self.lock:
             self.keep_secrets(values)
-            self.get_packs_now(values)
+            self.load_packs(values)
+
+    def load_packs(self, typed: dict | None = None) -> None:
+        """Get the packs of a pipeline that has been allowed, and show what they bring."""
+        with self.lock:
+            self.packs_wait = False
+            self.get_packs_now(typed)
             self.actions = catalogue(load(self.apps))
-            self.problems = self.pack_problems + [str(x) for x in check(self.p, self.actions) if x.severity == "error"]
+            self.problems = self.find_problems()
             self.s.update(problems=self.problems, packs=self.pack_list(), pipeline=self.describe())
             self.touch()
 
@@ -233,6 +258,9 @@ class App:
         try:
             envs.make(self.groups, say)
             self.store("allowed.json", self.id, self.sha)
+            if self.packs_wait:
+                say("Getting the packs")
+                self.load_packs()
             with self.lock:
                 self.s.update(screen="setup", installing="", software=envs.software(self.groups))
                 self.touch()
@@ -355,7 +383,7 @@ class App:
                 self.say(f"The run couldn't start: {e}")
                 raise Problem(f"The run couldn't start ({e}). Try “Install” again.") from None
             self.say(f"Run {self.s['run']['number']} started. Results: {folder}")
-            self.send(cmd="run", job={"path": str(self.path), "given": self.given(values), "skip": skip,
+            self.send(cmd="run", job={"path": str(self.path), "sha": self.sha, "given": self.given(values), "skip": skip,
                                       "apps": [str(a) for a in self.apps], "out": str(folder), "operator": operator})
             self.touch()
 

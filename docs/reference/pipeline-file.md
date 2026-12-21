@@ -110,7 +110,7 @@ ones a pipeline's steps use, so whoever runs it needs nothing set up first:
 | `ref` | A tag or commit. Required, so the pipeline runs the same code each time. |
 | `token` | For a private repository: the name of a [secret input](inputs.md#a-secret) holding a token that can read it. |
 
-The first time the pipeline opens, each pack is downloaded as an archive
+Once you allow the pipeline, each pack is downloaded as an archive
 (from GitHub, or from a GitLab server's API), so the computer doesn't need
 git. If that fails and git is installed, git fetches it with the person's
 own sign-in. Packs are kept in `.steposaurus/packs` in the home folder, so
@@ -118,6 +118,7 @@ a pipeline that has run once works offline. A private pack that needs its
 token shows a problem on the page: type the token and press **Get the
 packs**.
 
-The page lists the packs, with the commit each one is at, beside the steps
-before anything runs, and `run.json` records them. Running a pack's code is
+The page lists the packs, and any secret sent to fetch them, before you allow
+the pipeline; nothing is downloaded until then. Once fetched, it shows the
+commit each one is at, and `run.json` records them. Running a pack's code is
 trusting the pack, as running the file's own Python is.

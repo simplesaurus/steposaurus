@@ -22,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("file")
     r.add_argument("--input", "-i", action="append", default=[], metavar="NAME=VALUE",
                    help="an input's value (repeatable); inputs not given use their default")
+    c.add_argument("--packs", action="store_true",
+                   help="also download the packs the file names and run their Python, to check the steps that use them")
     r.add_argument("--apps", action="append", default=[], metavar="FOLDER",
                    help="an apps/ folder whose actions steps may use (repeatable)")
     r.add_argument("--out", metavar="FOLDER", help="where results folders go (default: results/ beside the file)")
@@ -53,16 +55,20 @@ def main(argv: list[str] | None = None) -> int:
     for name in a.files:
         p = read(name)
         from .packs import ensure, tokens
-        pack_apps, why = ensure(p, tokens(p))
+        # Loading a pack runs its Python: only when asked to.
+        pack_apps, why = ensure(p, tokens(p)) if a.packs else ([], [])
+        skipped = bool(p.packs) and not a.packs
         for w in why:
             print(f"{name}: {w}")
         worst = max(worst, 1 if why else 0)
         actions = catalogue(load([*a.apps, *pack_apps]))
-        found = check(p, actions)
+        found = [x for x in check(p, actions) if not (skipped and "no action called" in x.message)]
         errors = sum(1 for x in found if x.severity == "error")
         print(f"{name}: {p.title or '(no title)'}")
         for x in found:
             print(f"  {x}")
+        if skipped:
+            print("  Not checked: its packs' actions (--packs downloads the packs and runs their Python)")
         if not found:
             print("  OK: no problems")
         worst = max(worst, 1 if errors else 0)
