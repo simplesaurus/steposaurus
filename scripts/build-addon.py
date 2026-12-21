@@ -42,7 +42,7 @@ PYODIDE_FILES = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_s
 PYODIDE_PACKAGES = ["micropip", "numpy", "pandas", "pyyaml", "pillow"]
 # Pure Python, from PyPI at uv.lock's versions.
 PURE = ["pint", "flexcache", "flexparser", "platformdirs", "typing-extensions", "openpyxl", "et-xmlfile", "segno"]
-ADDON_FILES = ["addon.json", "main.mjs", "panel.html", "skill.md", "sdk.mjs"]
+ADDON_FILES = ["addon.json", "main.mjs", "panel.html", "skill.md", "sdk.mjs", "bin/steposaurus"]
 
 
 def fetch(url: str, check) -> bytes:
@@ -97,6 +97,7 @@ def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     FOLDER.mkdir(parents=True)
     for f in ADDON_FILES:
+        (FOLDER / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "addon" / f, FOLDER / f)
     shutil.copy2(ROOT / "LICENSE", FOLDER / "LICENSE")
     (FOLDER / "apps").mkdir()

@@ -1,0 +1,34 @@
+#!/bin/sh
+# Steposaurus for the Simplesaurus add-on. Simplesaurus starts this in its
+# sandbox for add-on programs: it sees none of your files but the open
+# document's folder, and its home is the add-on's own data folder. The
+# first time, uv, Python and Steposaurus (at the commit below) are put
+# there, as the copy line puts them in ~/.steposaurus; after that they are
+# reused, and it works offline.
+set -eu
+ref=b377a9166c32be9959ccd9e64d99a08d870ee628
+uv_version=0.12.5
+home="$HOME/steposaurus"
+mkdir -p "$home/bin" "$TMPDIR"
+
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 2 "$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q "$1" -O "$2"
+  else
+    echo "steposaurus: this computer has neither curl nor wget to download with." >&2
+    exit 1
+  fi
+}
+
+if [ ! -x "$home/bin/uv" ]; then
+  echo "Setting up Steposaurus (once, about a minute)..." >&2
+  fetch "https://astral.sh/uv/$uv_version/install.sh" "$home/uv-install.sh"
+  UV_UNMANAGED_INSTALL="$home/bin" sh "$home/uv-install.sh" --quiet >&2
+  rm -f "$home/uv-install.sh"
+fi
+
+export UV_PYTHON_INSTALL_DIR="$home/python" UV_CACHE_DIR="$home/cache" STEPOSAURUS_HOME="$home/state"
+exec "$home/bin/uv" run --quiet --no-project --managed-python --python 3.12 \
+  --with "steposaurus @ https://github.com/simplesaurus/steposaurus/archive/$ref.zip" steposaurus "$@"

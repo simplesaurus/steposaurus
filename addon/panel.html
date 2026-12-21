@@ -25,10 +25,18 @@
   pre { white-space: pre-wrap; word-break: break-all; padding: 8px; background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; user-select: all; }
   details > summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
   .said { margin-top: 8px; color: var(--muted); }
+  .status { margin: 6px 0; font-weight: 600; }
+  .log { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .ask { padding: 8px; border: 1px solid var(--accent); border-radius: 5px; margin: 8px 0; }
+  .ask button { margin-right: 6px; }
+  .table { overflow: auto; max-height: 260px; border: 1px solid var(--border); border-radius: 5px; margin: 6px 0 10px; }
+  table { border-collapse: collapse; font-size: 12px; } th, td { padding: 3px 7px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--surface, var(--bg)); }
+  .note { padding: 6px 8px; border-left: 3px solid var(--border); color: var(--muted); margin: 8px 0; }
 </style>
 </head>
 <body>
-<div id="app"><p class="dim">Starting Python… the first time takes a few seconds.</p></div>
+<div id="app"><p class="dim">Starting… the first time takes a few seconds.</p></div>
 <script>
 const $ = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -40,8 +48,10 @@ const $ = (tag, props = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null) e.append(k);
   return e;
 };
-let state = null, actions = null;
+let state = null, actions = null, built = "";
 const app = document.getElementById("app");
+/** What was typed in the run form, kept across redraws (secrets too, in this page only). */
+const typed = {};
 
 async function look() {
   try {
@@ -58,6 +68,7 @@ async function act(data, said) {
     const r = await simplesaurus.ask(data);
     await look();
     if (r?.message) said(r.message);
+    return r;
   } catch (e) {
     said(String(e.message || e));
   }
@@ -69,19 +80,160 @@ function sayer(box) {
   return (t) => { const fresh = document.querySelector(`#${box.id} .said`) || p; fresh.textContent = t; };
 }
 
+// The page is built once for what the document is (empty, a pipeline, not
+// one yet), so the forms keep what was typed; the check, the run and the
+// results are redrawn in place as they change.
 function draw() {
-  app.replaceChildren();
-  if (state.failed) return app.append($("p", {}, "Steposaurus couldn't start: " + state.failed));
-  if (state.empty) return app.append(newBox());
-  if (!state.pipeline) {
-    app.append($("p", {}, "This document isn't a Steposaurus pipeline yet: a pipeline has an inputs block and step blocks."),
-      $("p", { className: "dim" }, "Add an input or a step below, or make a new document and start a pipeline in it."));
-  } else {
-    app.append(checkBox());
+  const kind = state.failed ? "failed" : state.empty ? "empty" : state.pipeline ? "pipeline" : "other";
+  if (kind !== built) {
+    built = kind;
+    app.replaceChildren();
+    if (state.failed) return app.append($("p", {}, "Steposaurus couldn't start: " + state.failed));
+    if (state.empty) return app.append(newBox());
+    if (!state.pipeline)
+      app.append($("p", {}, "This document isn't a Steposaurus pipeline yet: a pipeline has an inputs block and step blocks."),
+        $("p", { className: "dim" }, "Add an input or a step below, or make a new document and start a pipeline in it."));
+    else app.append($("section", { id: "check" }), $("section", { id: "run" }), $("section", { id: "results" }));
+    app.append(stepBox(), inputBox());
+    if (state.id) app.append(terminalBox());
   }
-  app.append(stepBox(), inputBox());
-  if (state.id) app.append(runBox());
+  if (state.pipeline) {
+    drawCheck();
+    drawRun();
+    drawResults();
+  }
 }
+
+function drawCheck() {
+  const box = document.getElementById("check");
+  if (!box) return;
+  const errors = state.problems.filter((p) => p.severity === "error");
+  box.replaceChildren($("h2", {}, "Check"));
+  if (!state.problems.length) box.append($("p", { className: "ok" }, "No problems: ready to run."));
+  else {
+    box.append($("p", {}, errors.length ? `${errors.length} problem${errors.length === 1 ? "" : "s"} to fix before it can run.` : "Only warnings: it can run."));
+    box.append($("ul", { className: "problems" }, state.problems.map((p) =>
+      $("li", {}, p.line ? $("span", { className: "line" }, `line ${p.line}`) : null, $("span", { className: p.severity }, p.severity === "error" ? "Problem" : "Warning"), " ",
+        p.heading ? $("span", { className: "dim" }, `(${p.heading}) `) : null, p.message))));
+  }
+  const r = state.real || {};
+  box.append($("p", { className: "dim" },
+    r.busy && !r.ready ? "Getting Steposaurus ready to run (the first time downloads it, about a minute)…"
+      : r.error && !r.ready ? `Checked here without running Steposaurus: ${r.error}`
+        : r.ready ? "Checked by Steposaurus itself, with the packs the pipeline names." : "Checked as you type."));
+}
+
+/** The run form's field for one input. */
+function inputField(i) {
+  const id = "in-" + i.name;
+  const keep = (e) => (typed[i.name] = e.target.value);
+  let input;
+  if (i.choices.length) input = $("select", { id, onchange: keep }, i.choices.map((c) => $("option", { value: c }, c)));
+  else if (i.kind === "boolean") input = $("select", { id, onchange: keep }, ["yes", "no"].map((c) => $("option", { value: c }, c)));
+  else if (i.secret)
+    input = $("input", { id, type: "password", autocomplete: "off", oninput: keep,
+      placeholder: (state.saved || []).includes(i.name) ? "given this session: type to change" : "kept until Simplesaurus closes, never written down" });
+  else input = $("input", { id, oninput: keep, placeholder: i.kind === "Directory" ? "a folder beside the document, e.g. photos" : i.optional ? "optional" : "" });
+  const v = typed[i.name] ?? (i.secret ? "" : i.default);
+  if (v !== undefined) input.value = v;
+  return [$("label", { htmlFor: id }, i.label + (i.unit ? ` (${i.unit})` : "")), input];
+}
+
+let runKey = "";
+function drawRun() {
+  const box = document.getElementById("run");
+  if (!box) return;
+  const r = state.real || {};
+  const d = r.described;
+  const run = state.run;
+  const going = run && (run.state === "running" || run.state === "ask");
+  // The form is rebuilt only when the inputs change, so typing isn't lost.
+  const key = JSON.stringify([d?.inputs ?? null, going, r.error && !r.ready]);
+  if (key !== runKey) {
+    runKey = key;
+    box.replaceChildren($("h2", {}, "Run"));
+    if (!d) {
+      box.append($("p", { className: "dim" }, r.error ? `It can't be run from here: ${r.error}` : "Getting Steposaurus ready to run…"));
+    } else if (!going) {
+      const form = $("div", { id: "run-form" }, d.inputs.flatMap(inputField));
+      const said = $("p", { className: "said" });
+      const go = async () => {
+        const values = {}, secrets = {};
+        for (const i of d.inputs) {
+          const v = (typed[i.name] ?? (i.secret ? "" : i.default) ?? "").trim();
+          if (v) (i.secret ? secrets : values)[i.name] = v;
+        }
+        said.textContent = "";
+        try {
+          state.run = await simplesaurus.ask({ do: "run", values, secrets });
+          for (const i of d.inputs) if (i.secret) delete typed[i.name];
+          drawRun();
+        } catch (e) {
+          said.textContent = String(e.message || e);
+        }
+      };
+      box.append($("p", { className: "dim" }, "Runs the saved file in its folder, as its copy line would; results go in results/ beside it."), form,
+        $("button", { className: "main", onclick: go, disabled: state.problems.some((p) => p.severity === "error") }, "Run"), said);
+    }
+    box.append($("div", { id: "run-live" }));
+  }
+  const live = document.getElementById("run-live");
+  live.replaceChildren();
+  if (!run) return;
+  const took = Math.round(((run.ended ? Date.now() : Date.now()) - run.began) / 1000);
+  live.append($("p", { className: "status" },
+    run.state === "running" ? `Running ${run.step ? "· " + run.step : ""}` : run.state === "ask" ? "Waiting for your answer"
+      : run.state === "done" ? "Finished" : run.state === "stopped" ? "Stopped" : "Failed",
+    $("span", { className: "dim" }, `  ${Math.floor(took / 60)}m ${took % 60}s`)));
+  if (run.state === "ask") {
+    const show = run.ask.show;
+    live.append($("div", { className: "ask" }, $("p", {}, run.ask.question),
+      typeof show === "string" ? $("p", { className: "dim" }, show) : null,
+      $("button", { className: "main", onclick: () => answer(true) }, "Yes, go on"), $("button", { onclick: () => answer(false) }, "No, stop")));
+  }
+  if (run.error) live.append($("p", { className: "error" }, run.error));
+  if (going) live.append($("button", { onclick: () => simplesaurus.ask({ do: "stop" }).then((s) => ((state.run = s), drawRun())) }, "Stop the run"));
+  const log = $("pre", { className: "log" }, run.log.join("\n"));
+  live.append($("details", { open: going }, $("summary", {}, "What it's doing"), log));
+  log.scrollTop = log.scrollHeight;
+}
+
+async function answer(yes) {
+  state.run = await simplesaurus.ask({ do: "answer", answer: yes });
+  drawRun();
+}
+
+function drawResults() {
+  const box = document.getElementById("results");
+  if (!box) return;
+  const done = state.run?.done;
+  box.replaceChildren();
+  if (!done) return;
+  box.append($("h2", {}, "Results"), $("p", { className: "dim" }, "In " + done.folder),
+    $("ul", {}, done.saved.map((f) => $("li", {}, f))),
+    done.left_out ? $("p", { className: "warning" }, `${done.left_out} item${done.left_out === 1 ? " was" : "s were"} left out: see left-out.csv.`) : null);
+  for (const t of done.tables) {
+    if (!t.columns.length) continue;
+    box.append($("p", {}, $("b", {}, t.name), $("span", { className: "dim" }, `  ${t.total} row${t.total === 1 ? "" : "s"}${t.total > t.rows.length ? `, first ${t.rows.length} shown` : ""}`)),
+      $("div", { className: "table" }, $("table", {}, $("tr", {}, t.columns.map((c) => $("th", {}, c))), t.rows.map((r) => $("tr", {}, r.map((v) => $("td", {}, v)))))));
+  }
+}
+
+simplesaurus.onPost((data) => {
+  if (!state) return;
+  if (data.real) state.real = data.real;
+  if (data.run !== undefined) state.run = data.run;
+  if (data.real && data.real.ready && data.real.described) {
+    // Fresh problems (and the packs' actions) from Steposaurus itself.
+    look();
+    simplesaurus.ask({ do: "actions" }).then((a) => (actions = a)).catch(() => {});
+  } else draw();
+});
+
+// Checked again while the page is shown, as the document changes.
+setInterval(() => { if (!document.hidden && state && !state.empty && !state.failed) look(); }, 3000);
+// The run's clock.
+setInterval(() => { if (!document.hidden && state?.run && !state.run.ended) drawRun(); }, 1000);
 
 function newBox() {
   const box = $("section", { id: "new" });
@@ -212,11 +364,11 @@ function inputBox() {
   return box;
 }
 
-function runBox() {
+function terminalBox() {
   const line = `(curl -LsSf https://simplesaurus.github.io/steposaurus/run.sh || wget -qO- https://simplesaurus.github.io/steposaurus/run.sh ) | sh -s -- ${state.id}`;
-  return $("section", { id: "run" }, $("h2", {}, "Run it"),
+  return $("section", { id: "terminal" }, $("details", {}, $("summary", {}, "Run it from a terminal"),
     $("p", { className: "dim" }, "Save the document, then paste this line in a terminal (Mac or Linux). The document's copy lines have the Windows one too."),
-    $("pre", {}, line));
+    $("pre", {}, line)));
 }
 
 look();

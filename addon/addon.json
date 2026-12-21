@@ -1,16 +1,25 @@
 {
   "id": "steposaurus",
   "name": "Steposaurus pipelines",
-  "version": "0.1.0",
-  "api": 2,
+  "version": "0.2.0",
+  "api": 3,
   "main": "main.mjs",
-  "description": "Write Steposaurus pipelines: start one with its copy lines, check it as you write, and add steps and inputs from forms. Works offline: it never reaches the internet.",
-  "permissions": ["document:read", "document:edit", "notify"],
+  "description": "Write and run Steposaurus pipelines beside the document: checked as you type, steps and inputs added from forms, the pipeline run with its inputs, its questions answered and its results shown in the panel.",
+  "permissions": ["document:read", "document:edit", "notify", "network"],
+  "programs": [
+    {
+      "id": "steposaurus",
+      "file": "bin/steposaurus",
+      "why": "Runs the pipeline as its copy line would, fetches the packs it names and lists their actions. The first time it downloads uv, Python and Steposaurus into the add-on's own folder.",
+      "access": ["document-folder"]
+    }
+  ],
   "contributes": {
     "commands": [
       { "id": "new-pipeline", "title": "New Steposaurus pipeline", "description": "Fills the open, empty document with a new pipeline: its title, the copy lines that run it with a new id, and a section of each kind to fill in. Give the title as the arguments." },
-      { "id": "check", "title": "Check this pipeline", "description": "Checks the open document as a Steposaurus pipeline and says each problem with its line, as the copy line's check would." },
-      { "id": "copy-lines", "title": "Add copy lines", "description": "Puts the lines that run the pipeline under its title, with a new id, if it has none yet." }
+      { "id": "check", "title": "Check this pipeline", "description": "Checks the open document as a Steposaurus pipeline and says each problem with its line, as the copy line's check would, including the actions of the packs it names." },
+      { "id": "copy-lines", "title": "Add copy lines", "description": "Puts the lines that run the pipeline under its title, with a new id, if it has none yet." },
+      { "id": "run", "title": "Run this pipeline", "description": "Runs the pipeline in the document's folder and says how it went, with where its results are. Give inputs as name=value words. A step that asks a question stops the run unless the word --yes is given (after a lone --). For long runs, and to answer questions, use the Steposaurus panel instead: a command may take at most 5 minutes." }
     ],
     "panel": { "title": "Steposaurus", "page": "panel.html" },
     "skill": "skill.md"
