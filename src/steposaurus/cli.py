@@ -15,6 +15,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     c = sub.add_parser("check", help="check a pipeline file, changing and running nothing")
     c.add_argument("files", nargs="+")
+    c.add_argument("--json", action="store_true",
+                   help="describe the pipeline as JSON (its problems, inputs, steps, packs and actions), for an editor")
     c.add_argument("--apps", action="append", default=[], metavar="FOLDER",
                    help="an apps/ folder whose actions steps may use (repeatable); "
                         "built-in actions are always known")
@@ -32,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--linger", type=float, default=300, metavar="SECONDS",
                    help="with --watch: how long the page stays up after the run, while its tab is open (default 300; 0 to end at once)")
     r.add_argument("--id", help="with --watch: the pipeline's id, from its copy line")
+    r.add_argument("--events", action="store_true",
+                   help="for an editor: read {\"inputs\": {...}} as the first line of standard input, write what "
+                        "happens as JSON lines, and read each ask: step's answer as a line {\"answer\": true}")
     o = sub.add_parser("open", help="open a pipeline in the browser page, to run it there")
     o.add_argument("file")
     o.add_argument("--apps", action="append", default=[], metavar="FOLDER", help="an apps/ folder (repeatable)")
@@ -55,6 +60,19 @@ def main(argv: list[str] | None = None) -> int:
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if a.json:
+        import json
+        from pathlib import Path
+
+        from .describe import describe
+        found = []
+        for name in a.files:
+            try:
+                found.append({"file": name, **describe(Path(name), a.apps)})
+            except (OSError, ValueError) as e:
+                found.append({"file": name, "problems": [{"line": 0, "severity": "error", "message": str(e), "heading": ""}]})
+        print(json.dumps(found[0] if len(found) == 1 else found, indent=None, default=str))
+        return 1 if any(x["severity"] == "error" for f in found for x in f.get("problems", [])) else 0
     worst = 0
     for name in a.files:
         p = read(name)
@@ -74,9 +92,6 @@ def main(argv: list[str] | None = None) -> int:
         worst = max(worst, 1 if errors else 0)
     return worst
 
-
-if __name__ == "__main__":
-    sys.exit(main())
 
 
 def _run(a) -> int:
@@ -105,6 +120,8 @@ def _run(a) -> int:
             return False
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
+    if a.events:
+        return _events(a, given)
     if a.watch:
         import getpass
 
@@ -152,3 +169,63 @@ def _list_actions(a) -> int:
         if cols:
             print(f"    adds: {', '.join(cols)}")
     return 0
+
+
+def _events(a, given: dict) -> int:
+    """`steposaurus run --events`: a run for an editor, which reads its inputs
+    and answers on standard input and what happens as JSON lines on standard
+    output. Anything the pipeline's own code prints goes to standard error."""
+    import json
+    from pathlib import Path
+
+    from .apps import load
+    from .inputs import InputError
+    from .run import RunError, run_pipeline
+
+    out = sys.stdout
+    sys.stdout = sys.stderr
+
+    def emit(**e) -> None:
+        out.write(json.dumps(e, default=str) + "\n")
+        out.flush()
+
+    first = sys.stdin.readline()
+    try:
+        sent = json.loads(first) if first.strip() else {}
+    except ValueError:
+        sent = {}
+    given.update({str(k): str(v) for k, v in (sent.get("inputs") or {}).items() if v is not None and str(v) != ""})
+
+    def ask(question, show):
+        emit(t="ask", question=question, show=show if isinstance(show, (list, dict, str)) else None)
+        line = sys.stdin.readline()
+        try:
+            return bool(json.loads(line).get("answer")) if line.strip() else False
+        except ValueError:
+            return False
+
+    p = read(a.file)
+    from .packs import ensure, tokens
+    pack_apps, why = ensure(p, tokens(p, given))
+    if why:
+        emit(t="stopped", error="; ".join(why))
+        return 1
+    try:
+        result = run_pipeline(p, given, load([*a.apps, *pack_apps]), Path(a.out) if a.out else None, ask=ask,
+                              log=lambda text: emit(t="log", text=str(text)))
+    except (RunError, InputError) as e:
+        emit(t="stopped", error=str(e))
+        return 1
+
+    def preview(name, table):
+        df = table.df.drop(columns=["file"], errors="ignore")
+        return {"name": name, "columns": [str(c) for c in df.columns], "total": len(df),
+                "rows": df.head(50).astype(str).values.tolist()}
+    tables = [preview("items", result.table)] + [preview(n, t) for n, t in result.named.items() if hasattr(t, "df")]
+    emit(t="done", folder=str(result.folder), saved=result.record.get("saved", []), left_out=len(result.table.left_out),
+         tables=tables)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

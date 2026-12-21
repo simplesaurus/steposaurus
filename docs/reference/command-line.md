@@ -63,6 +63,23 @@ been started there. The terminal shows the same log as a plain
   **Allow and continue** does: whoever runs the command has allowed it.
 - Ctrl+C stops the run.
 
+### For an editor
+
+`steposaurus check --json pipeline.md` describes the pipeline as one JSON
+object: `title`, `problems` (each with its `line`, `severity` and
+`message`), `inputs`, `steps` (each with its `line` and `kind`), `packs`
+and every `action` it can use with its settings. It exits with 1 when there
+is an error, as `check` does.
+
+`steposaurus run pipeline.md --events` runs it for an editor such as the
+Simplesaurus add-on. The first line on standard input is
+`{"inputs": {"name": "value"}}`, so no value (a secret, say) is on the
+command line. What happens comes out as JSON lines: `{"t": "log", "text"}`,
+`{"t": "ask", "question", "show"}`, then `{"t": "done", "folder", "saved",
+"tables"}` or `{"t": "stopped", "error"}`. An `ask` waits for a line
+`{"answer": true}` (or `false`, which stops the run). Anything the
+pipeline's own code prints goes to standard error.
+
 ## steposaurus open
 
 ```
