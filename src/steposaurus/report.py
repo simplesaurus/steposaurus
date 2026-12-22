@@ -27,6 +27,7 @@ from pathlib import Path
 import pandas as pd
 
 ROWS = 30                   # a table's rows shown in the report
+WIDE = 100                  # a table wider than this, in characters, is written a row at a time
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
 TABLES = (".csv", ".tsv", ".xlsx")
 WORDS = {"title", "date", "started", "finished", "operator", "computer", "status", "folder", "summary",
@@ -193,11 +194,27 @@ class _Report:
 # --- formatting --------------------------------------------------------------------
 
 def _md_table(head, rows, show_head: bool = True) -> str:
+    """A Markdown table; or, when a row would be wider than WIDE characters
+    (too wide to read where the file is shown as text), a short block per
+    row: its first value in bold, then a line for each other value."""
     esc = lambda v: str(v).replace("|", "\\|").replace("\n", " ")
     first = " | ".join(esc(h) for h in head) if show_head else " | ".join(" " for _ in head)
     lines = ["| " + first + " |", "|" + "|".join("---" for _ in head) + "|"]
     lines += ["| " + " | ".join(esc(v) for v in r) + " |" for r in rows]
+    if show_head and len(head) > 1 and max(len(line) for line in lines) > WIDE:
+        return _md_blocks(head, rows)
     return "\n".join(lines)
+
+
+def _md_blocks(head, rows) -> str:
+    """Each row as a bold line with a labelled line for each value it has."""
+    out = []
+    for i, r in enumerate(rows, 1):
+        name = str(r[0]).replace("\n", " ").strip() if r else ""
+        title = f"**{head[0]} {name}**" if name else f"**Row {i}**"
+        values = [f"- {h}: {str(v).replace(chr(10), ' ')}" for h, v in zip(head[1:], r[1:]) if str(v).strip()]
+        out.append("\n".join([title, *values]))
+    return "\n\n".join(out)
 
 
 def _df_table(df: pd.DataFrame, name: str, units: dict | None = None) -> str:

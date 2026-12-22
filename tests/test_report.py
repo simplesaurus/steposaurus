@@ -77,3 +77,23 @@ class Reports(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WideTables(unittest.TestCase):
+    """A table too wide to read as text is written a row at a time."""
+
+    def test_narrow_tables_stay_tables(self):
+        from steposaurus.report import _md_table
+        self.assertEqual(_md_table(["a", "b"], [[1, 2]]), "| a | b |\n|---|---|\n| 1 | 2 |")
+
+    def test_wide_tables_become_a_block_per_row(self):
+        from steposaurus.report import WIDE, _md_table
+        head = ["pipeline_id", "pipeline_url", "status", "failed_tests", "flag"]
+        rows = [[105921, "https://example.com/group/project/-/pipelines/105921", "failed", "", "the CI job didn't succeed"],
+                ["", "https://example.com/x", "passed", "JT001", ""]]
+        text = _md_table(head, rows)
+        self.assertNotIn("|", text)
+        self.assertTrue(all(len(line) <= WIDE for line in text.splitlines() if not line.startswith("- pipeline_url")))
+        self.assertEqual(text.split("\n\n")[0], "**pipeline_id 105921**\n- pipeline_url: https://example.com/group/project/-/pipelines/105921\n"
+                         "- status: failed\n- flag: the CI job didn't succeed")
+        self.assertTrue(text.split("\n\n")[1].startswith("**Row 2**\n"))

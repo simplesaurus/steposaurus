@@ -20,7 +20,7 @@ Every run then writes `report.md` with:
   ran it and on which computer;
 - the inputs;
 - each step, with how many rows went in and out and how long it took;
-- the saved tables (the first 30 rows) and pictures;
+- the saved tables (the first 30 rows; a table too wide to read as text, wider than 100 characters, is written a row at a time, each value on its own line) and pictures;
 - what was left out, and why.
 
 A run that stops or fails gets a report too, saying where it stopped.
