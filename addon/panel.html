@@ -16,12 +16,12 @@
   .unit { display: flex; gap: 6px; align-items: center; } .unit span { color: var(--muted); white-space: nowrap; }
   button { margin-top: 10px; padding: 5px 12px; font: inherit; color: var(--text); background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
   button:hover { background: var(--hover); }
-  button.main { color: #fff; background: var(--accent); border-color: var(--accent); }
+  button.main { color: var(--on-accent, #fff); background: var(--accent); border-color: var(--accent); }
   ul.problems { list-style: none; margin: 0; padding: 0; }
   ul.problems li { padding: 5px 0; border-bottom: 1px solid var(--border); }
   .line { font-variant-numeric: tabular-nums; color: var(--muted); margin-right: 6px; }
-  .error { color: #c5221f; font-weight: 600; } .warning { color: #b06000; font-weight: 600; }
-  .ok { color: #137333; font-weight: 600; }
+  .error { color: var(--danger, #c5221f); font-weight: 600; } .warning { color: var(--warning, #b06000); font-weight: 600; }
+  .ok { color: var(--suggest, #137333); font-weight: 600; }
   pre { white-space: pre-wrap; word-break: break-all; padding: 8px; background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; user-select: all; }
   details > summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
   .said { margin-top: 8px; color: var(--muted); }
